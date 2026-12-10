@@ -36,9 +36,10 @@ type Server struct {
 }
 
 type histPoint struct {
-	T      float64  `json:"t"`      // unix seconds (system clock)
-	Offset *float64 `json:"offset"` // system clock minus PoW time [s]
-	Sigma  *float64 `json:"sigma"`
+	T      float64             `json:"t"`      // PoW time (or system time before lock), unix seconds
+	Offset *float64            `json:"offset"` // system clock minus PoW time [s]
+	Sigma  *float64            `json:"sigma"`  // PoW clock uncertainty [s]
+	Biases map[string]*float64 `json:"biases"` // each stream's view relative to the consensus [s]
 }
 
 // Sample appends a point to the offset history. Called on a timer by the
@@ -47,13 +48,21 @@ func (s *Server) Sample() {
 	res := s.Estimate()
 	sys := float64(time.Now().UnixNano()) / 1e9
 	var offset *float64
+	t := sys
 	if !math.IsNaN(res.Correction) {
-		off := sys - (s.LocalNow() + res.Correction)
-		offset = &off
+		pt := s.LocalNow() + res.Correction
+		off := sys - pt
+		offset, t = &off, pt
+	}
+	biases := map[string]*float64{}
+	for _, st := range res.Streams {
+		if !st.Seed && !st.Rejected {
+			biases[st.Name] = f(st.Bias)
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.history = append(s.history, histPoint{sys, offset, f(res.CorrSigma)})
+	s.history = append(s.history, histPoint{t, offset, f(res.CorrSigma), biases})
 	if len(s.history) > 8640 { // one day at 10 s
 		s.history = s.history[len(s.history)-8640:]
 	}
@@ -133,6 +142,11 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"rate_ppm":         f(res.RateY * 1e6),
 		"rate_sigma_ppm":   f(res.RateSigma * 1e6),
 		"seed_only":        res.SeedOnly,
+		"status":           res.Status,
+		"consistency":      f(res.Consistency),
+		"healthy":          res.Healthy,
+		"quarantined":      res.Quarantined,
+		"blocks_hour":      res.BlocksHour,
 		"config":           s.Config,
 		"demo":             s.Demo,
 	}

@@ -69,6 +69,8 @@ type Estimator struct {
 
 	entries     []entry
 	checkpoints []checkpoint
+	nis         float64 // EWMA of (innovation/sigma)^2 over accepted blocks: ~1 when consistent
+	nisN        int
 }
 
 type seed struct{ ts, local, T, sigma float64 }
@@ -195,6 +197,15 @@ func (e *Estimator) Add(stream string, local, timestamp float64) {
 			s.onset = local - 600
 		}
 	}
+	if ok && sig > 0 {
+		z2 := innov * innov / (sig * sig)
+		if e.nisN == 0 {
+			e.nis = z2
+		} else {
+			e.nis += (z2 - e.nis) * 0.02
+		}
+		e.nisN++
+	}
 	if ok {
 		// learn this stream's noise: innovation variance minus the filter's share
 		R := e.noiseVar(s)
@@ -259,6 +270,12 @@ type Result struct {
 	CorrSigma  float64
 	SeedOnly   bool // only boot-time tip seeds so far
 	Streams    []StreamResult
+
+	Status      string  // "waiting", "seeded", "acquiring", "converging", "locked"
+	Consistency float64 // RMS normalized innovation (~1 = chains agree as well as their error bars say)
+	Healthy     int     // streams contributing to the consensus
+	Quarantined int
+	BlocksHour  int // blocks received in the last hour, all streams
 }
 
 func (e *Estimator) Estimate(now float64) Result {
@@ -313,6 +330,32 @@ func (e *Estimator) Estimate(now float64) Result {
 		}
 	}
 	res.RateY, res.RateSigma, _ = combine(rateV, e.cfg.RejectK)
+	for _, name := range e.names {
+		s := e.series[name]
+		if k.quar[s.idx] != nil {
+			res.Quarantined++
+		} else if s.nInnov > 0 {
+			res.Healthy++
+		}
+		i := sort.Search(len(s.obs), func(i int) bool { return s.obs[i].x >= now-3600 })
+		res.BlocksHour += len(s.obs) - i
+	}
+	res.Consistency = math.NaN()
+	if e.nisN >= 10 {
+		res.Consistency = math.Sqrt(e.nis)
+	}
+	switch {
+	case !have:
+		res.Status = "waiting"
+	case res.SeedOnly:
+		res.Status = "seeded"
+	case res.CorrSigma > 5:
+		res.Status = "acquiring"
+	case res.CorrSigma > 1:
+		res.Status = "converging"
+	default:
+		res.Status = "locked"
+	}
 	return res
 }
 

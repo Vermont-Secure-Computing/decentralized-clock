@@ -7,42 +7,52 @@
 <style>
   :root {
     --bg: #0d1014; --panel: #151a20; --line: #232a33; --text: #d8dee6; --dim: #7d8794;
-    --accent: #f2b54a; --ok: #5fc48a; --bad: #e0675d; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --accent: #f2b54a; --ok: #5fc48a; --bad: #e0675d; --seed: #7fb2e0;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   header { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 24px; border-bottom: 1px solid var(--line); }
   header h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: .02em; }
   header span { color: var(--dim); font-size: 12px; }
-  .hero { text-align: center; padding: 36px 16px 28px; }
+  #demo { display: none; background: #3a2a10; color: var(--accent); text-align: center; padding: 6px; font-size: 13px; }
+  .hero { text-align: center; padding: 30px 16px 22px; }
   .label { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .12em; }
   #clock { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: clamp(56px, 13vw, 168px);
            font-weight: 600; line-height: 1; margin: 10px 0 6px; color: var(--accent); }
   #clock .frac { font-size: .38em; color: var(--dim); }
-  #clock.acquiring { color: var(--dim); }
-  #clock.seeded { color: #7fb2e0; }
-  .tag.seed { background: #1d2c3a; color: #7fb2e0; }
-  .tag.pin { background: #26301f; color: var(--ok); }
-  .tag.disc { background: #22262c; color: var(--dim); }
+  #clock.waiting { color: var(--dim); }
+  #clock.seeded { color: var(--seed); }
   #date { font-family: var(--mono); color: var(--dim); font-size: 15px; }
-  .facts { display: flex; justify-content: center; gap: 44px; flex-wrap: wrap; margin-top: 26px; }
+  .pill { display: inline-block; margin-top: 14px; padding: 3px 12px; border-radius: 999px; font-size: 12px;
+          letter-spacing: .08em; text-transform: uppercase; background: #22262c; color: var(--dim); }
+  .pill.locked { background: #1e3326; color: var(--ok); }
+  .pill.converging { background: #3a2f17; color: var(--accent); }
+  .pill.acquiring, .pill.seeded { background: #1d2c3a; color: var(--seed); }
+  .facts { display: flex; justify-content: center; gap: 40px; flex-wrap: wrap; margin-top: 22px; }
   .fact .v { font-family: var(--mono); font-size: 22px; font-variant-numeric: tabular-nums; }
   .fact .s { color: var(--dim); font-size: 12px; }
-  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; padding: 0 24px 24px; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; padding: 0 24px 16px; }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
   section h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; color: var(--dim); margin: 0 0 10px; }
+  section h2 .note { text-transform: none; letter-spacing: 0; font-weight: 400; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th { text-align: left; color: var(--dim); font-weight: 500; font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
-  td { padding: 5px 6px; border-bottom: 1px solid #1b2128; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+  td { padding: 5px 6px; border-bottom: 1px solid #1b2128; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
   td.n, th.n { text-align: right; font-family: var(--mono); }
   .mono { font-family: var(--mono); }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--bad); }
   .dot.on { background: var(--ok); }
+  .sw { display: inline-block; width: 10px; height: 3px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
   .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #3a1f1d; color: var(--bad); }
+  .tag.seed { background: #1d2c3a; color: var(--seed); }
+  .tag.pin { background: #26301f; color: var(--ok); }
+  .tag.disc { background: #22262c; color: var(--dim); }
   .dim { color: var(--dim); }
-  canvas { width: 100%; height: 180px; display: block; }
+  canvas { width: 100%; height: 200px; display: block; }
   .wide { grid-column: 1 / -1; }
-  #demo { display: none; background: #3a2a10; color: var(--accent); text-align: center; padding: 6px; font-size: 13px; }
+  footer { color: var(--dim); font-size: 12px; padding: 4px 24px 24px; display: flex; gap: 28px; flex-wrap: wrap; }
+  footer b { color: var(--text); font-weight: 500; font-family: var(--mono); }
 </style>
 </head>
 <body>
@@ -50,32 +60,37 @@
   <h1>powclock: time from proof-of-work</h1>
   <span id="meta">connecting…</span>
 </header>
-
 <div id="demo">DEMO: synthetic chains from the "sim" protocol, not real networks</div>
+
 <div class="hero">
   <div class="label" id="clocklabel">PoW time (UTC)</div>
-  <div id="clock" class="acquiring">--:--:--</div>
-  <div id="date">acquiring</div>
+  <div id="clock" class="waiting">--:--:--</div>
+  <div id="date">waiting for chain tips or live blocks</div>
+  <div id="pill" class="pill">waiting</div>
   <div class="facts">
-    <div class="fact"><div class="v" id="err">-</div><div class="s">estimated error (1σ)</div></div>
-    <div class="fact"><div class="v" id="sysoff">-</div><div class="s">system clock vs PoW time</div></div>
-    <div class="fact"><div class="v" id="freq">-</div><div class="s">local oscillator, timestamp mode</div></div>
-    <div class="fact"><div class="v" id="rate">-</div><div class="s">rate mode (arrivals only)</div></div>
+    <div class="fact"><div class="v" id="sigma">–</div><div class="s">uncertainty (1σ)</div></div>
+    <div class="fact"><div class="v" id="chains">–</div><div class="s">chains in consensus</div></div>
+    <div class="fact"><div class="v" id="bph">–</div><div class="s">blocks in the last hour</div></div>
+    <div class="fact"><div class="v" id="consist">–</div><div class="s" title="RMS of normalized innovations: about 1 when the chains agree as well as their error bars claim; well above 1 means noise is underestimated or something is off">consistency (≈1 is ideal)</div></div>
   </div>
 </div>
 
 <main>
-  <section class="wide">
-    <h2>System clock minus PoW time</h2>
-    <canvas id="chart"></canvas>
+  <section>
+    <h2>Uncertainty <span class="note dim">· how well PoW time is pinned down, log scale</span></h2>
+    <canvas id="sigmaChart"></canvas>
+  </section>
+  <section>
+    <h2>Chain views <span class="note dim">· each chain's bias relative to the consensus</span></h2>
+    <canvas id="biasChart"></canvas>
   </section>
   <section>
     <h2>Streams</h2>
-    <table><thead><tr><th>stream</th><th class="n">blocks</th><th class="n" title="offset from the weighted consensus of chains">bias s</th><th class="n" title="timestamp noise in use (learned)">noise s</th><th class="n" title="rate mode: block counts only">rate ppm</th><th></th></tr></thead>
+    <table><thead><tr><th>stream</th><th class="n">blocks</th><th class="n" title="offset from the weighted consensus of chains">bias s</th><th class="n" title="timestamp noise in use (learned)">noise s</th><th></th></tr></thead>
     <tbody id="streams"></tbody></table>
   </section>
   <section>
-    <h2>Peers <span id="books" class="dim" style="text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
+    <h2>Peers <span id="books" class="note dim"></span></h2>
     <table><thead><tr><th>peer</th><th>chain</th><th class="n">height</th><th class="n">rtt ms</th><th class="n">first</th><th class="n">lag s</th><th class="n">last msg</th></tr></thead>
     <tbody id="peers"></tbody></table>
   </section>
@@ -86,24 +101,32 @@
   </section>
 </main>
 
+<footer>
+  <span>this computer's clock vs PoW time: <b id="sysoff">–</b></span>
+  <span>its oscillator: <b id="freq">–</b></span>
+  <span title="block counts against target intervals only; trusts no timestamps, very noisy">rate-mode cross-check: <b id="rate">–</b></span>
+</footer>
+
 <script>
 const $ = id => document.getElementById(id);
-let anchor = null;      // {pow, perf} for smooth ticking
-let seedOnly = false;
-let lastState = null;
+const PALETTE = ["#f2b54a", "#7fb2e0", "#5fc48a", "#c792ea", "#e0675d", "#56c2c2", "#d4a373", "#a3be8c", "#ebcb8b", "#88c0d0", "#b48ead", "#bf616a"];
+let anchor = null, status = "waiting", lastState = null;
+const colorOf = {};
+function color(name) {
+  if (!(name in colorOf)) colorOf[name] = PALETTE[Object.keys(colorOf).length % PALETTE.length];
+  return colorOf[name];
+}
 
 const pad = (n, w = 2) => String(n).padStart(w, "0");
-// PoW hashes start with many zeros (that is the work); show the count and the tail.
-function shortHash(h) {
-  const m = h.match(/^0+/);
-  const z = m ? m[0].length : 0;
-  return z >= 4 ? `0×${z} …${h.slice(-10)}` : h.slice(0, 16) + "…";
-}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const num = (v, d = 1, sign = true) => v == null ? "–" : (sign && v > 0 ? "+" : "") + v.toFixed(d);
+function shortHash(h) {
+  const m = h.match(/^0+/), z = m ? m[0].length : 0;
+  return z >= 4 ? `0×${z} …${h.slice(-10)}` : h.slice(0, 16) + "…";
+}
 function ago(t) {
   if (!t) return "–";
-  const s = (Date.now() / 1000) - t;
+  const s = Date.now() / 1000 - t;
   if (s < 60) return Math.max(0, s).toFixed(0) + " s";
   if (s < 3600) return (s / 60).toFixed(0) + " m";
   return (s / 3600).toFixed(1) + " h";
@@ -111,81 +134,117 @@ function ago(t) {
 function fmtDur(s) {
   const a = Math.abs(s);
   if (a < 1) return (s * 1000).toFixed(0) + " ms";
-  if (a < 120) return s.toFixed(2) + " s";
-  return (s / 60).toFixed(1) + " min";
+  if (a < 120) return s.toFixed(a < 10 ? 2 : 1) + " s";
+  if (a < 7200) return (s / 60).toFixed(1) + " min";
+  return (s / 3600).toFixed(1) + " h";
+}
+function ppmWithErr(v, e) {
+  if (v == null) return "–";
+  const err = e == null ? "" : ` ± ${e < 10 ? e.toFixed(1) : Math.round(e).toLocaleString()}`;
+  return `${v > 0 ? "+" : ""}${Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v).toLocaleString()}${err} ppm`;
 }
 
 function render() {
   const el = $("clock");
-  let t, acquiring = !anchor;
-  if (anchor) t = anchor.pow + (performance.now() - anchor.perf) / 1000;
-  else t = Date.now() / 1000;
+  const t = anchor ? anchor.pow + (performance.now() - anchor.perf) / 1000 : Date.now() / 1000;
   const d = new Date(t * 1000);
   el.innerHTML = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}` +
                  `<span class="frac">.${Math.floor(d.getUTCMilliseconds() / 100)}</span>`;
-  el.classList.toggle("acquiring", acquiring);
-  el.classList.toggle("seeded", !acquiring && seedOnly);
-  $("clocklabel").textContent = acquiring ? "system time (UTC): PoW clock acquiring"
-    : seedOnly ? "PoW time (UTC), seeded from chain tips" : "PoW time (UTC)";
-  $("date").textContent = acquiring ? "waiting for chain tips or live blocks"
-    : d.toISOString().slice(0, 10) + (seedOnly ? " · refining as live blocks arrive" : "");
+  el.className = !anchor ? "waiting" : status === "seeded" ? "seeded" : "";
+  $("clocklabel").textContent = anchor ? "PoW time (UTC)" : "system time (UTC): PoW clock waiting";
+  $("date").textContent = anchor ? d.toISOString().slice(0, 10) : "waiting for chain tips or live blocks";
   requestAnimationFrame(render);
 }
 
-function chart(hist) {
-  const c = $("chart"), dpr = window.devicePixelRatio || 1;
-  const W = c.clientWidth, H = c.clientHeight;
+// Shared chart frame: x = time, y via provided scale.
+function frame(c) {
+  const dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
   c.width = W * dpr; c.height = H * dpr;
-  const g = c.getContext("2d"); g.scale(dpr, dpr);
-  g.clearRect(0, 0, W, H);
-  const pts = hist.filter(p => p.offset != null);
-  g.fillStyle = "#7d8794"; g.font = "12px system-ui";
-  if (pts.length < 2) { g.fillText("waiting for data…", 12, 22); return; }
-  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
-  let lo = Infinity, hi = -Infinity;
-  for (const p of pts) { const s = p.sigma || 0; lo = Math.min(lo, p.offset - s); hi = Math.max(hi, p.offset + s); }
-  lo = Math.min(lo, 0); hi = Math.max(hi, 0);
-  const padv = (hi - lo) * 0.1 || 0.5; lo -= padv; hi += padv;
-  const L = 56, R = 10, T = 8, B = 20;
-  const x = t => L + (W - L - R) * (t - t0) / Math.max(1, t1 - t0);
-  const y = v => T + (H - T - B) * (hi - v) / (hi - lo);
-  // zero line
-  g.strokeStyle = "#2c343e"; g.beginPath(); g.moveTo(L, y(0)); g.lineTo(W - R, y(0)); g.stroke();
-  // sigma band
-  g.fillStyle = "rgba(242,181,74,0.12)"; g.beginPath();
-  pts.forEach((p, i) => (i ? g.lineTo : g.moveTo).call(g, x(p.t), y(p.offset + (p.sigma || 0))));
-  for (let i = pts.length - 1; i >= 0; i--) g.lineTo(x(pts[i].t), y(pts[i].offset - (pts[i].sigma || 0)));
-  g.closePath(); g.fill();
-  // line
-  g.strokeStyle = "#f2b54a"; g.lineWidth = 1.5; g.beginPath();
-  pts.forEach((p, i) => (i ? g.lineTo : g.moveTo).call(g, x(p.t), y(p.offset)));
-  g.stroke();
-  // axes labels
+  const g = c.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  g.font = "12px system-ui"; g.fillStyle = "#7d8794";
+  return { g, W, H, L: 60, R: 10, T: 8, B: 20 };
+}
+function timeAxis(f, t0, t1) {
+  const { g, W, H, R, L } = f;
   g.fillStyle = "#7d8794";
-  for (const v of [hi - padv, 0, lo + padv]) g.fillText(fmtDur(v), 4, y(v) + 4);
   g.fillText(new Date(t0 * 1000).toISOString().slice(11, 16) + " UTC", L, H - 4);
   const r = new Date(t1 * 1000).toISOString().slice(11, 16) + " UTC";
   g.fillText(r, W - R - g.measureText(r).width, H - 4);
 }
 
+function sigmaChart(hist) {
+  const f = frame($("sigmaChart")), { g, W, H, L, R, T, B } = f;
+  const pts = hist.filter(p => p.sigma != null && p.sigma > 0);
+  if (pts.length < 2) { g.fillText("waiting for data…", 12, 22); return; }
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  let lo = Math.min(...pts.map(p => p.sigma)), hi = Math.max(...pts.map(p => p.sigma));
+  lo = Math.pow(10, Math.floor(Math.log10(lo))); hi = Math.pow(10, Math.ceil(Math.log10(hi)));
+  if (hi / lo < 10) hi = lo * 10;
+  const x = t => L + (W - L - R) * (t - t0) / Math.max(1, t1 - t0);
+  const y = v => T + (H - T - B) * (Math.log10(hi) - Math.log10(v)) / (Math.log10(hi) - Math.log10(lo));
+  for (let d = lo; d <= hi * 1.0001; d *= 10) {
+    g.strokeStyle = "#232a33"; g.beginPath(); g.moveTo(L, y(d)); g.lineTo(W - R, y(d)); g.stroke();
+    g.fillStyle = "#7d8794"; g.fillText(fmtDur(d), 4, y(d) + 4);
+  }
+  // 1 s line: "locked" threshold
+  if (1 > lo && 1 < hi) { g.strokeStyle = "#2f4a37"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(L, y(1)); g.lineTo(W - R, y(1)); g.stroke(); g.setLineDash([]); }
+  g.strokeStyle = "#f2b54a"; g.lineWidth = 1.6; g.beginPath();
+  pts.forEach((p, i) => (i ? g.lineTo : g.moveTo).call(g, x(p.t), y(p.sigma)));
+  g.stroke(); g.lineWidth = 1;
+  timeAxis(f, t0, t1);
+}
+
+function biasChart(hist) {
+  const f = frame($("biasChart")), { g, W, H, L, R, T, B } = f;
+  const pts = hist.filter(p => p.biases && Object.keys(p.biases).length);
+  if (pts.length < 2) { g.fillText("waiting for data…", 12, 22); return; }
+  const names = [...new Set(pts.flatMap(p => Object.keys(p.biases)))].sort();
+  let lo = 0, hi = 0;
+  for (const p of pts) for (const n of names) { const v = p.biases[n]; if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+  const padv = (hi - lo) * 0.1 || 1; lo -= padv; hi += padv;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const x = t => L + (W - L - R) * (t - t0) / Math.max(1, t1 - t0);
+  const y = v => T + (H - T - B) * (hi - v) / (hi - lo);
+  g.strokeStyle = "#2c343e"; g.beginPath(); g.moveTo(L, y(0)); g.lineTo(W - R, y(0)); g.stroke();
+  g.fillStyle = "#7d8794";
+  for (const v of [hi - padv, 0, lo + padv]) g.fillText(fmtDur(v), 4, y(v) + 4);
+  for (const n of names) {
+    g.strokeStyle = color(n); g.lineWidth = 1.4; g.beginPath(); let started = false;
+    for (const p of pts) { const v = p.biases[n]; if (v == null) { started = false; continue; }
+      if (!started) { g.moveTo(x(p.t), y(v)); started = true; } else g.lineTo(x(p.t), y(v)); }
+    g.stroke();
+  }
+  g.lineWidth = 1;
+  timeAxis(f, t0, t1);
+}
+
 function update(s) {
   lastState = s;
+  status = s.status || "waiting";
   anchor = s.pow_time != null ? { pow: s.pow_time, perf: performance.now() } : null;
-  seedOnly = !!s.seed_only;
-  $("err").textContent = s.correction_sigma != null ? "± " + fmtDur(s.correction_sigma) : "–";
+  const pill = $("pill");
+  pill.textContent = { waiting: "waiting", seeded: "seeded from chain tips", acquiring: "acquiring",
+                       converging: "converging", locked: "locked" }[status] || status;
+  pill.className = "pill " + status;
+  $("sigma").textContent = s.correction_sigma != null ? "± " + fmtDur(s.correction_sigma) : "–";
+  $("chains").textContent = s.healthy || s.quarantined ? `${s.healthy}${s.quarantined ? ` (+${s.quarantined} quarantined)` : ""}` : "–";
+  $("bph").textContent = s.blocks_hour != null ? s.blocks_hour.toLocaleString() : "–";
+  $("consist").textContent = s.consistency != null ? s.consistency.toFixed(2) : "–";
+
   $("sysoff").textContent = s.system_offset != null
-    ? (s.system_offset >= 0 ? "+" : "") + fmtDur(s.system_offset) : "–";
-  $("freq").textContent = s.stamp_ppm != null ? num(s.stamp_ppm, 2) + " ppm" : "–";
-  $("rate").textContent = s.rate_ppm != null ? num(s.rate_ppm, 0) + " ppm" : "–";
+    ? `${s.system_offset >= 0 ? "+" : ""}${fmtDur(s.system_offset)} ${s.system_offset >= 0 ? "ahead" : "behind"}` : "–";
+  $("freq").textContent = ppmWithErr(s.stamp_ppm, s.stamp_sigma_ppm);
+  const rateMeaningful = s.rate_sigma_ppm != null && s.rate_sigma_ppm < 1000;
+  $("rate").textContent = ppmWithErr(s.rate_ppm, s.rate_sigma_ppm) + (s.rate_ppm != null && !rateMeaningful ? " (not yet meaningful)" : "");
+
   const up = (s.peers || []).filter(p => p.connected).length;
-  $("meta").textContent = `${s.config || ""} · ${up}/${(s.peers || []).length} peers connected · window ${(s.window_s / 3600).toFixed(1)} h`;
+  $("meta").textContent = `${s.config || ""} · ${up}/${(s.peers || []).length} peers connected`;
   $("demo").style.display = s.demo ? "block" : "none";
 
   $("streams").innerHTML = (s.streams || []).filter(r => !r.seed || s.seed_only).map(r => `<tr>
-    <td>${esc(r.name)}</td><td class="n">${r.blocks}</td>
+    <td><span class="sw" style="background:${r.seed || r.rejected ? "transparent" : color(r.name)}"></span>${esc(r.name)}</td><td class="n">${r.blocks}</td>
     <td class="n">${r.seed ? '<span class="dim" title="correction from this tip">' + num(r.correction, 1) + "</span>" : r.bias == null ? "–" : num(r.bias, 1) + ' <span class="dim">±' + (r.bias_sigma || 0).toFixed(1) + "</span>"}</td>
     <td class="n">${r.noise == null || r.seed ? "–" : r.noise.toFixed(1)}</td>
-    <td class="n">${num(r.rate_ppm, 0)}</td>
     <td>${r.rejected ? '<span class="tag">quarantined</span>' : ""}${r.seed ? '<span class="tag seed">tip seed</span>' : ""}${r.gated ? ' <span class="dim">' + r.gated + " gated</span>" : ""}</td></tr>`).join("");
 
   $("peers").innerHTML = (s.peers || []).map(p => `<tr title="${esc(p.info || p.last_error || "")}">
@@ -194,11 +253,9 @@ function update(s) {
     <td class="n">${p.announced ? Math.round(100 * p.first / p.announced) + "%" : "–"}</td>
     <td class="n">${p.mean_lag == null || !p.announced ? "–" : p.mean_lag.toFixed(2)}</td>
     <td class="n">${p.connected ? ago(Date.parse(p.last_msg) / 1000) : '<span class="dim">' + esc((p.last_error || "down").slice(0, 28)) + "</span>"}</td></tr>`).join("");
-
-  const books = s.address_books || {};
-  const total = Object.values(books).reduce((a, b) => a + b, 0);
+  const books = s.address_books || {}, total = Object.values(books).reduce((a, b) => a + b, 0);
   $("books").textContent = total ? `· ${total} known addresses in address books` : "";
-  // arrival_local is on the local clock; show "ago" relative to the local reading.
+
   $("blocks").innerHTML = (s.blocks || []).map(b => {
     const agoS = s.local_time - b.arrival_local;
     return `<tr><td class="dim">${agoS < 60 ? agoS.toFixed(0) + " s" : (agoS / 60).toFixed(0) + " m"} ago</td>
@@ -206,7 +263,8 @@ function update(s) {
       <td class="n">${num(b.header_timestamp - b.arrival_local, 1)} s</td>
       <td class="mono dim">${esc(b.first_peer)}</td></tr>`;
   }).join("");
-  chart(s.history || []);
+  sigmaChart(s.history || []);
+  biasChart(s.history || []);
 }
 
 async function poll() {
@@ -218,7 +276,7 @@ async function poll() {
   }
   setTimeout(poll, 2000);
 }
-window.addEventListener("resize", () => lastState && chart(lastState.history || []));
+window.addEventListener("resize", () => { if (lastState) { sigmaChart(lastState.history || []); biasChart(lastState.history || []); } });
 requestAnimationFrame(render);
 poll();
 </script>
