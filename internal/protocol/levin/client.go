@@ -39,6 +39,8 @@ const (
 	cmdPing       = 1003
 	cmdSupportFl  = 1007
 	cmdNewBlock   = 2001
+	cmdGetObjects = 2003
+	cmdObjects    = 2004
 	cmdFluffy     = 2008
 	supportFluffy = 1
 )
@@ -256,6 +258,11 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 	}
 	log.Printf("[%s] %s: connected, peer height %d", c.spec.Name, addr, pd.Uint("current_height"))
 	status.Connected(c.spec.Name, addr, fmt.Sprintf("monerod, top version %d", pd.Uint("top_version")), int64(pd.Uint("current_height")))
+	// Ask for the peer's tip block: its timestamp seeds the clock at boot.
+	if top := pd.Bytes("top_id"); len(top) == 32 {
+		writeMessage(conn, message{command: cmdGetObjects, flags: flagRequest,
+			body: Encode(Section{"blocks": top, "prune": true})})
+	}
 	for {
 		conn.SetReadDeadline(time.Now().Add(20 * time.Minute))
 		m, err := readMessage(br)
@@ -268,6 +275,14 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 			log.Printf("[%s] %s: <- command %d flags %d (%d bytes)", c.spec.Name, addr, m.command, m.flags, len(m.body))
 		}
 		switch m.command {
+		case cmdObjects:
+			if a, err := parseObjects(m.body); err == nil {
+				a.Chain, a.Peer, a.Local, a.Seed = c.spec.Name, addr, local, true
+				log.Printf("[%s] %s: tip %s age %s", c.spec.Name, addr, a.Hash, time.Since(a.Header.Timestamp).Round(time.Second))
+				out <- a
+			} else {
+				log.Printf("[%s] %s: objects: %v", c.spec.Name, addr, err)
+			}
 		case cmdNewBlock, cmdFluffy:
 			a, err := parseBlockNotify(m.body)
 			if err != nil {
@@ -303,6 +318,30 @@ func parseBlockNotify(body []byte) (chain.Announcement, error) {
 	height := s.Uint("current_blockchain_height")
 	id := sha256.Sum256(blob)
 	h.Hash = fmt.Sprintf("h%d-%x", height, id[:8])
+	return chain.Announcement{Hash: h.Hash, Header: h}, nil
+}
+
+// parseObjects reads a get-objects response (our tip request).
+func parseObjects(body []byte) (chain.Announcement, error) {
+	s, err := Decode(body)
+	if err != nil {
+		return chain.Announcement{}, err
+	}
+	blocks, _ := s["blocks"].([]any)
+	if len(blocks) == 0 {
+		return chain.Announcement{}, errors.New("no blocks in response")
+	}
+	entry, _ := blocks[len(blocks)-1].(Section)
+	blob := entry.Bytes("block")
+	if len(blob) == 0 {
+		return chain.Announcement{}, errors.New("empty block entry")
+	}
+	h, err := parseBlockHeader(blob)
+	if err != nil {
+		return chain.Announcement{}, err
+	}
+	id := sha256.Sum256(blob)
+	h.Hash = fmt.Sprintf("h%d-%x", s.Uint("current_blockchain_height"), id[:8])
 	return chain.Announcement{Hash: h.Hash, Header: h}, nil
 }
 

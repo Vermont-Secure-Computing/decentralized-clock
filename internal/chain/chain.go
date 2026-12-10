@@ -37,6 +37,11 @@ type Announcement struct {
 	Hash   string
 	Header *Header
 	Local  float64 // local clock reading at receipt, seconds (see localclock)
+	// Seed marks the current chain tip fetched on demand at connect time
+	// (catch-up), not a live announcement. Its arrival time says nothing
+	// about when the block was mined; only its timestamp is used, to seed
+	// the clock at boot.
+	Seed bool
 }
 
 // Substream splits one chain into independent oscillators by header version bits
@@ -57,6 +62,8 @@ type Spec struct {
 	RateSysSigma   float64       // systematic fractional rate noise (difficulty lag), rate mode
 	TimestampSigma float64       // rough header-timestamp noise [s], for documentation/defaults
 	Peers          []string
+	ResumeHash     string // last known tip hash from the state file ("" if none)
+	ResumeTime     int64  // its header timestamp, unix seconds
 	Substreams     []Substream
 	Params         map[string]any // protocol-specific
 }

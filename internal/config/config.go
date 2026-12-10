@@ -15,6 +15,7 @@ type Config struct {
 	LogFile        string
 	RejectK        float64
 	GUI            string // listen address for the dashboard; "off" disables
+	StateFile      string // last known chain tips, for fast catch-up at boot; "" disables
 	Chains         []chain.Spec
 }
 
@@ -38,7 +39,7 @@ func Parse(src string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Config{Window: 24 * time.Hour, ReportInterval: time.Minute, RejectK: 5, GUI: "127.0.0.1:8077"}
+	c := &Config{Window: 24 * time.Hour, ReportInterval: time.Minute, RejectK: 5, GUI: "127.0.0.1:8077", StateFile: "powclock-state.json"}
 	if c.Window, err = dur(t, "window", c.Window); err != nil {
 		return nil, err
 	}
@@ -46,6 +47,9 @@ func Parse(src string) (*Config, error) {
 		return nil, err
 	}
 	c.LogFile, _ = t["log_file"].(string)
+	if sf, ok := t["state_file"].(string); ok {
+		c.StateFile = sf
+	}
 	if g, ok := t["gui"].(string); ok {
 		c.GUI = g
 	}

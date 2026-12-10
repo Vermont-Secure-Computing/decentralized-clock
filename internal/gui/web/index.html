@@ -20,6 +20,8 @@
            font-weight: 600; line-height: 1; margin: 10px 0 6px; color: var(--accent); }
   #clock .frac { font-size: .38em; color: var(--dim); }
   #clock.acquiring { color: var(--dim); }
+  #clock.seeded { color: #7fb2e0; }
+  .tag.seed { background: #1d2c3a; color: #7fb2e0; }
   #date { font-family: var(--mono); color: var(--dim); font-size: 15px; }
   .facts { display: flex; justify-content: center; gap: 44px; flex-wrap: wrap; margin-top: 26px; }
   .fact .v { font-family: var(--mono); font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -83,6 +85,7 @@
 <script>
 const $ = id => document.getElementById(id);
 let anchor = null;      // {pow, perf} for smooth ticking
+let seedOnly = false;
 let lastState = null;
 
 const pad = (n, w = 2) => String(n).padStart(w, "0");
@@ -111,9 +114,11 @@ function render() {
   el.innerHTML = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}` +
                  `<span class="frac">.${Math.floor(d.getUTCMilliseconds() / 100)}</span>`;
   el.classList.toggle("acquiring", acquiring);
-  $("clocklabel").textContent = acquiring ? "system time (UTC): PoW clock acquiring" : "PoW time (UTC)";
-  $("date").textContent = acquiring ? "needs at least 5 blocks with headers on some chain"
-                                    : d.toISOString().slice(0, 10);
+  el.classList.toggle("seeded", !acquiring && seedOnly);
+  $("clocklabel").textContent = acquiring ? "system time (UTC): PoW clock acquiring"
+    : seedOnly ? "PoW time (UTC), seeded from chain tips" : "PoW time (UTC)";
+  $("date").textContent = acquiring ? "waiting for chain tips or live blocks"
+    : d.toISOString().slice(0, 10) + (seedOnly ? " · refining as live blocks arrive" : "");
   requestAnimationFrame(render);
 }
 
@@ -156,6 +161,7 @@ function chart(hist) {
 function update(s) {
   lastState = s;
   anchor = s.pow_time != null ? { pow: s.pow_time, perf: performance.now() } : null;
+  seedOnly = !!s.seed_only;
   $("err").textContent = s.correction_sigma != null ? "± " + fmtDur(s.correction_sigma) : "–";
   $("sysoff").textContent = s.system_offset != null
     ? (s.system_offset >= 0 ? "+" : "") + fmtDur(s.system_offset) : "–";
@@ -168,7 +174,7 @@ function update(s) {
     <td>${esc(r.name)}</td><td class="n">${r.blocks}</td>
     <td class="n">${num(r.rate_ppm, 0)}</td><td class="n">${num(r.stamp_ppm, 1)}</td>
     <td class="n">${r.correction == null ? "–" : num(r.correction, 2)}${r.correction_sigma == null ? "" : ' <span class="dim">±' + r.correction_sigma.toFixed(2) + "</span>"}</td>
-    <td>${r.rejected ? '<span class="tag">rejected</span>' : ""}</td></tr>`).join("");
+    <td>${r.rejected ? '<span class="tag">rejected</span>' : ""}${r.seed ? '<span class="tag seed">tip seed</span>' : ""}</td></tr>`).join("");
 
   $("peers").innerHTML = (s.peers || []).map(p => `<tr title="${esc(p.info || p.last_error || "")}">
     <td class="mono"><span class="dot ${p.connected ? "on" : ""}"></span>${esc(p.addr)}</td>

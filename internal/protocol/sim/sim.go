@@ -49,6 +49,12 @@ func (c *client) Run(ctx context.Context, out chan<- chain.Announcement) {
 	}
 	T := c.spec.TargetInterval.Seconds()
 	height := int64(1000)
+	// Like a real catch-up: report the current tip, whose age is Exp(T).
+	if len(c.spec.Peers) > 0 {
+		tipTS := c.now() + c.offset - rng.ExpFloat64()*T
+		h := &chain.Header{Hash: fmt.Sprintf("tip%016x", rng.Uint64()), Timestamp: time.Unix(0, int64(tipTS*1e9))}
+		out <- chain.Announcement{Chain: c.spec.Name, Peer: c.spec.Peers[0], Hash: h.Hash, Header: h, Local: c.now(), Seed: true}
+	}
 	for {
 		wait := time.Duration(rng.ExpFloat64() * T * float64(time.Second))
 		select {

@@ -42,10 +42,16 @@ type Estimator struct {
 	mu     sync.Mutex
 	cfg    Config
 	series map[string]*series
+	seeds  map[string]seed
+}
+
+// seed is a boot-time estimate from one chain's current tip.
+type seed struct {
+	ts, local, T, sigma float64
 }
 
 func New(cfg Config, streams []chain.Stream) *Estimator {
-	e := &Estimator{cfg: cfg, series: map[string]*series{}}
+	e := &Estimator{cfg: cfg, series: map[string]*series{}, seeds: map[string]seed{}}
 	for _, s := range streams {
 		e.series[s.Name] = &series{stream: s}
 	}
@@ -67,6 +73,22 @@ func (e *Estimator) Add(stream string, local, timestamp float64) {
 	s.obs[i] = o
 }
 
+// Seed records a chain tip fetched at connect time. The age of the newest
+// block when we connect is exponential with mean T (memoryless), so
+//
+//	true time at local reading x  ~  ts + T,   variance T^2 + sigma_ts^2.
+//
+// Keeps the newest tip per chain; for the same tip, the earliest receipt.
+func (e *Estimator) Seed(chain string, local, ts, T, tsSigma float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	old, ok := e.seeds[chain]
+	if ok && (old.ts > ts || (old.ts == ts && old.local <= local)) {
+		return
+	}
+	e.seeds[chain] = seed{ts: ts, local: local, T: T, sigma: tsSigma}
+}
+
 // StreamResult is one stream's contribution.
 type StreamResult struct {
 	Name       string
@@ -78,6 +100,7 @@ type StreamResult struct {
 	Correction float64 // estimated (true - local) at now [s]
 	CorrSigma  float64
 	Rejected   bool // rejected from the timestamp-mode time combination
+	Seed       bool // a boot-time tip seed, not a live stream
 }
 
 // Result is the ensemble estimate.
@@ -89,6 +112,7 @@ type Result struct {
 	StampSigma float64
 	Correction float64 // add to the local reading to get estimated true time
 	CorrSigma  float64
+	SeedOnly   bool // the time estimate rests only on boot-time tip seeds
 	Streams    []StreamResult
 }
 
@@ -99,7 +123,7 @@ func (e *Estimator) Estimate(now float64) Result {
 	x0 := math.Max(now-e.cfg.Window, e.cfg.Start)
 	W := now - x0
 	if W <= 0 {
-		return Result{Now: now}
+		W, x0 = 1e-9, now
 	}
 	res := Result{Now: now}
 	var rateV, stampV, corrV []est
@@ -135,6 +159,21 @@ func (e *Estimator) Estimate(now float64) Result {
 		}
 		res.Streams = append(res.Streams, sr)
 	}
+	liveTime := len(corrV)
+	seedNames := make([]string, 0, len(e.seeds))
+	for k := range e.seeds {
+		seedNames = append(seedNames, k)
+	}
+	sort.Strings(seedNames)
+	for _, name := range seedNames {
+		sd := e.seeds[name]
+		c := sd.ts + sd.T - sd.local
+		v := sd.T*sd.T + sd.sigma*sd.sigma
+		res.Streams = append(res.Streams, StreamResult{Name: name + " (tip seed)", RateY: math.NaN(), StampY: math.NaN(),
+			Correction: c, CorrSigma: math.Sqrt(v), Seed: true})
+		corrV = append(corrV, est{c, v, len(res.Streams) - 1})
+	}
+	res.SeedOnly = liveTime == 0 && len(corrV) > 0
 	var rej []int
 	res.RateY, res.RateSigma, _ = combine(rateV, e.cfg.RejectK)
 	res.StampY, res.StampSigma, _ = combine(stampV, e.cfg.RejectK)

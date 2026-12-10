@@ -6,3 +6,4 @@ powclock.toml
 arrivals.csv
 test-output/
 powclock-test-*.tar.gz
+powclock-state.json

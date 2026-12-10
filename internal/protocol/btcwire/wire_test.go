@@ -116,3 +116,65 @@ func TestAgainstFakePeer(t *testing.T) {
 		t.Fatal("getheaders did not ask for the announced hash")
 	}
 }
+
+// Catch-up: with a stored tip, the client asks for headers after it and
+// reports the newest one as a Seed announcement.
+func TestCatchUpSeed(t *testing.T) {
+	const magic = 0xd9b4bef9
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	hdr := genesis(t)
+	// a "newer" header: genesis with a later timestamp
+	newer := append([]byte(nil), hdr...)
+	newer[68], newer[69], newer[70], newer[71] = 0x00, 0x00, 0x60, 0x49
+	gotLocator := make(chan [32]byte, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		writeMsg(conn, magic, "version", make([]byte, 86))
+		writeMsg(conn, magic, "verack", nil)
+		for {
+			cmd, p, err := readMsg(conn, magic)
+			if err != nil {
+				return
+			}
+			if cmd == "getheaders" && len(p) >= 4+1+64 && p[4] == 1 {
+				var loc [32]byte
+				copy(loc[:], p[5:37])
+				gotLocator <- loc
+				msg := []byte{2}
+				msg = append(append(msg, hdr...), 0)
+				msg = append(append(msg, newer...), 0)
+				writeMsg(conn, magic, "headers", msg)
+			}
+		}
+	}()
+	spec := chain.Spec{Name: "btc-test", Protocol: "btcwire", Peers: []string{ln.Addr().String()},
+		ResumeHash: genesisHash, ResumeTime: 1231006505,
+		Params: map[string]any{"magic": int64(magic), "header_format": "bitcoin80"}}
+	c, err := newClient(spec, func() float64 { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out := make(chan chain.Announcement, 8)
+	go c.Run(ctx, out)
+	select {
+	case a := <-out:
+		if !a.Seed || a.Header.Timestamp.Unix() != int64(0x49600000) {
+			t.Fatalf("want seed of newest header, got %+v %+v", a, a.Header)
+		}
+	case <-ctx.Done():
+		t.Fatal("timeout")
+	}
+	if loc := <-gotLocator; HashString(loc) != genesisHash {
+		t.Fatalf("locator %s", HashString(loc))
+	}
+}

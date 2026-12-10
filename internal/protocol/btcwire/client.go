@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"net"
@@ -151,6 +152,15 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 	}
 	send("sendheaders", nil) // ask for header announcements; harmless if unsupported
 
+	// Catch up from the last known tip (state file) to learn the current tip,
+	// which seeds the clock at boot. Without a stored tip we just wait for
+	// the first live announcement.
+	catchUp, batches := false, 0
+	if loc, ok := parseHash(c.spec.ResumeHash); ok {
+		send("getheaders", locatorPayload(uint32(c.p.version), loc))
+		catchUp = true
+	}
+
 	for {
 		// No block for a long time is suspicious; a ping keeps NATs open and
 		// the read deadline catches dead peers.
@@ -177,6 +187,34 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 			hs, err := c.parseHeaders(payload)
 			if err != nil {
 				log.Printf("[%s] %s: headers: %v", c.spec.Name, addr, err)
+			}
+			if catchUp {
+				// The first headers reply answers our catch-up request.
+				if len(hs) > 0 && c.spec.ResumeTime > 0 && hs[0].Timestamp.Unix() < c.spec.ResumeTime-86400 {
+					// Peer didn't know our stored tip and started from genesis.
+					log.Printf("[%s] %s: stored tip unknown to peer, skipping catch-up", c.spec.Name, addr)
+					catchUp = false
+					continue
+				}
+				if len(hs) == 2000 && batches < 20 {
+					batches++
+					last, _ := parseHash(hs[len(hs)-1].Hash)
+					send("getheaders", locatorPayload(uint32(c.p.version), last))
+					continue
+				}
+				catchUp = false
+				if len(hs) == 0 && c.spec.ResumeTime > 0 {
+					// Nothing newer: the stored tip is still the tip.
+					h := &chain.Header{Hash: c.spec.ResumeHash, Timestamp: time.Unix(c.spec.ResumeTime, 0)}
+					out <- chain.Announcement{Chain: c.spec.Name, Peer: addr, Hash: h.Hash, Header: h, Local: local, Seed: true}
+				}
+				if len(hs) > 0 && len(hs) < 2000 {
+					tip := hs[len(hs)-1]
+					log.Printf("[%s] %s: caught up %d header(s), tip %s age %s", c.spec.Name, addr,
+						batches*2000+len(hs), tip.Hash[:16], time.Since(tip.Timestamp).Round(time.Second))
+					out <- chain.Announcement{Chain: c.spec.Name, Peer: addr, Hash: tip.Hash, Header: tip, Local: local, Seed: true}
+				}
+				continue
 			}
 			for _, h := range hs {
 				out <- chain.Announcement{Chain: c.spec.Name, Peer: addr, Hash: h.Hash, Header: h, Local: local}
@@ -229,6 +267,30 @@ func getHeadersPayload(version uint32, stop [32]byte) []byte {
 	binary.Write(&b, binary.LittleEndian, version)
 	putVarint(&b, 0) // empty locator
 	b.Write(stop[:])
+	return b.Bytes()
+}
+
+// parseHash turns a display-hex hash into internal byte order.
+func parseHash(s string) ([32]byte, bool) {
+	var h [32]byte
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 32 {
+		return h, false
+	}
+	for i := range b {
+		h[i] = b[31-i]
+	}
+	return h, true
+}
+
+// locatorPayload: getheaders with a one-hash locator and no stop hash,
+// returning up to 2000 headers after loc.
+func locatorPayload(version uint32, loc [32]byte) []byte {
+	var b bytes.Buffer
+	binary.Write(&b, binary.LittleEndian, version)
+	putVarint(&b, 1)
+	b.Write(loc[:])
+	b.Write(make([]byte, 32))
 	return b.Bytes()
 }
 

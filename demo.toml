@@ -4,6 +4,7 @@
 # converge to "system clock -2.5 s vs PoW time". "laggy" has one peer an
 # attacker keeps slowing; watch it get rejected.
 window = "10m"
+state_file = ""          # demo: no state file
 report_interval = "60s"
 gui = "127.0.0.1:8077"
 

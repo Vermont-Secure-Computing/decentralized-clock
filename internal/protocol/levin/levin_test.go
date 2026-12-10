@@ -71,7 +71,12 @@ func TestAgainstFakePeer(t *testing.T) {
 			return
 		}
 		writeMessage(conn, message{command: cmdHandshake, retCode: 1, flags: flagResponse,
-			body: Encode(Section{"payload_data": Section{"current_height": U64(3500000)}})})
+			body: Encode(Section{"payload_data": Section{"current_height": U64(3500000), "top_id": make([]byte, 32)}})})
+		if r, err := readMessage(br); err != nil || r.command != cmdGetObjects {
+			return
+		}
+		writeMessage(conn, message{command: cmdObjects, flags: flagRequest,
+			body: Encode(Section{"blocks": []Section{{"block": blob}}, "current_blockchain_height": U64(3500000)})})
 		writeMessage(conn, message{expectReply: true, command: cmdTimedSync, flags: flagRequest, body: Encode(Section{})})
 		if r, err := readMessage(br); err == nil && r.command == cmdTimedSync && r.flags == flagResponse {
 			answered <- true
@@ -90,13 +95,15 @@ func TestAgainstFakePeer(t *testing.T) {
 	defer cancel()
 	out := make(chan chain.Announcement, 4)
 	go c.Run(ctx, out)
-	select {
-	case a := <-out:
-		if a.Header == nil || a.Header.Timestamp.Unix() != 1765000000 || a.Header.Version != 16 {
-			t.Fatalf("%+v %+v", a, a.Header)
+	for _, wantSeed := range []bool{true, false} { // tip seed first, then the live block
+		select {
+		case a := <-out:
+			if a.Seed != wantSeed || a.Header == nil || a.Header.Timestamp.Unix() != 1765000000 || a.Header.Version != 16 {
+				t.Fatalf("seed=%v: %+v %+v", wantSeed, a, a.Header)
+			}
+		case <-ctx.Done():
+			t.Fatal("timeout")
 		}
-	case <-ctx.Done():
-		t.Fatal("timeout")
 	}
 	select {
 	case <-answered:

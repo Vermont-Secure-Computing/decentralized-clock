@@ -76,6 +76,14 @@ It serves a local dashboard at **http://127.0.0.1:8077/**: a large PoW clock, th
 
 Every minute it also prints the PoW-derived time, the local oscillator's frequency error in both modes, and a per-stream table showing which streams were rejected. It also appends every first-seen block to `arrivals.csv` for offline analysis.
 
+### Fast start: seeding from chain tips
+
+At boot the clock fetches each chain's current tip: Bitcoin-family chains catch up from the last tip stored in `powclock-state.json`, and Monero asks each peer for its tip block. The newest block's age when you connect is exponential with mean $T_c$, whatever moment you connect at, so each tip gives
+
+$$t_{\text{now}} \approx \text{ts}_{\text{tip},c} + T_c, \qquad \sigma_c^2 \approx T_c^2 + \sigma_{\text{ts},c}^2$$
+
+Combined across chains this gives an absolute time within about ±10–20 s in the first seconds. The dashboard shows it in blue as "seeded from chain tips", and live timestamp-mode data takes over as blocks arrive. On the very first run there is no stored tip, so Bitcoin-family chains wait for their first live block.
+
 ### Finding peers
 
 `powclock discover <chain>` resolves the chain's DNS seeds, handshakes with up to 60 candidates, and flags peers whose height disagrees with the median or whose user agent matches a known-bad pattern (for example, Zcash fork nodes). It then prints a `[[chain]]` block with the fastest clean responders, at most one per /16 network. This is a one-off helper whose output you review. The running clock never uses DNS seeds. `-candidates a,b,c` adds your own addresses, and `-n` sets how many peers to suggest.

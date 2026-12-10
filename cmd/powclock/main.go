@@ -23,6 +23,7 @@ import (
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/estimator"
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/gui"
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/localclock"
+	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/state"
 )
 
 func main() {
@@ -59,10 +60,23 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	store, err := state.Open(cfg.StateFile)
+	if err != nil {
+		log.Printf("state file %s: %v (starting without stored tips)", cfg.StateFile, err)
+		store, _ = state.Open("")
+	}
+	specByName := map[string]chain.Spec{}
+
 	var streams []chain.Stream
 	ann := make(chan chain.Announcement, 4096)
-	for _, spec := range cfg.Chains {
-		c, err := chain.New(spec, clock.Now)
+	for i := range cfg.Chains {
+		spec := &cfg.Chains[i]
+		if tip, ok := store.Get(spec.Name); ok {
+			spec.ResumeHash, spec.ResumeTime = tip.Hash, tip.Timestamp
+			log.Printf("chain %s: stored tip from %s ago", spec.Name, tip.Age().Round(time.Second))
+		}
+		specByName[spec.Name] = *spec
+		c, err := chain.New(*spec, clock.Now)
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -114,12 +128,27 @@ func main() {
 
 	tick := time.NewTicker(cfg.ReportInterval)
 	defer tick.Stop()
+	saveTick := time.NewTicker(time.Minute)
+	defer saveTick.Stop()
+	defer store.Save()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-saveTick.C:
+			if err := store.Save(); err != nil {
+				log.Printf("state file: %v", err)
+			}
 		case a := <-ann:
+			if a.Seed {
+				sp := specByName[a.Chain]
+				ts := float64(a.Header.Timestamp.UnixNano()) / 1e9
+				est.Seed(a.Chain, a.Local, ts, sp.TargetInterval.Seconds(), sp.TimestampSigma)
+				store.Update(a.Chain, a.Hash, a.Header.Timestamp.Unix(), a.Local)
+				continue
+			}
 			if o, ok := book.Add(a); ok {
+				store.Update(o.Chain, o.Hash, int64(o.Timestamp), o.Local)
 				est.Add(o.Stream, o.Local, o.Timestamp)
 				dash.AddBlock(o)
 				if logw != nil {
@@ -156,6 +185,9 @@ func report(r estimator.Result) {
 		fmt.Printf("  PoW time   %s   (local %+.3f s ± %.3f)   vs system clock %+.3f s\n",
 			t.Format(time.RFC3339Nano), r.Correction, r.CorrSigma, float64(time.Until(t))/1e9*-1)
 	}
+	if r.SeedOnly {
+		fmt.Printf("  (seeded from chain tips only; refining as live blocks arrive)\n")
+	}
 	fmt.Printf("  frequency  timestamp mode %s ppm ± %.1f   rate mode %s ppm ± %.0f\n",
 		ppm(r.StampY), r.StampSigma*1e6, ppm(r.RateY), r.RateSigma*1e6)
 	fmt.Printf("  %-20s %7s %10s %10s %12s\n", "stream", "blocks", "rate ppm", "stamp ppm", "corr s")
@@ -163,6 +195,9 @@ func report(r estimator.Result) {
 		flag := ""
 		if s.Rejected {
 			flag = "  REJECTED"
+		}
+		if s.Seed {
+			flag += "  (seed)"
 		}
 		corr := "           -"
 		if !math.IsNaN(s.Correction) {

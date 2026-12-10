@@ -75,6 +75,7 @@ type streamJSON struct {
 	Correction *float64 `json:"correction"`
 	CorrSigma  *float64 `json:"correction_sigma"`
 	Rejected   bool     `json:"rejected"`
+	Seed       bool     `json:"seed"`
 }
 
 type peerJSON struct {
@@ -107,6 +108,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"stamp_sigma_ppm":  f(res.StampSigma * 1e6),
 		"rate_ppm":         f(res.RateY * 1e6),
 		"rate_sigma_ppm":   f(res.RateSigma * 1e6),
+		"seed_only":        res.SeedOnly,
 	}
 	var powTime, offset *float64
 	if !math.IsNaN(res.Correction) {
@@ -121,7 +123,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	streams := make([]streamJSON, 0, len(res.Streams))
 	for _, st := range res.Streams {
 		streams = append(streams, streamJSON{st.Name, st.Blocks, f(st.RateY * 1e6), f(st.RateSigma * 1e6),
-			f(st.StampY * 1e6), f(st.StampSigma * 1e6), f(st.Correction), f(st.CorrSigma), st.Rejected})
+			f(st.StampY * 1e6), f(st.StampSigma * 1e6), f(st.Correction), f(st.CorrSigma), st.Rejected, st.Seed})
 	}
 	out["streams"] = streams
 

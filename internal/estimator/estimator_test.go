@@ -52,3 +52,35 @@ func TestRecoversClockAndRejectsAttack(t *testing.T) {
 		}
 	}
 }
+
+// With only tip seeds, the clock should land within the expected spread;
+// once live data arrives, seeds should no longer matter.
+func TestSeedOnlyThenLive(t *testing.T) {
+	streams := []chain.Stream{{Name: "fast", TargetInterval: 15 * time.Second, RateSysSigma: 0.01}}
+	cfg := DefaultConfig(3600)
+	e := New(cfg, streams)
+	const off = 7.0 // true = local + off
+	rng := rand.New(rand.NewSource(3))
+	// tips: true now = 1000; tip mined age ~Exp(T) ago
+	for _, c := range []struct {
+		name string
+		T    float64
+	}{{"a", 15}, {"b", 60}, {"c", 75}, {"d", 120}} {
+		age := rng.ExpFloat64() * c.T
+		e.Seed(c.name, 1000-off, 1000-age, c.T, 2)
+	}
+	r := e.Estimate(1000 - off)
+	if !r.SeedOnly {
+		t.Fatal("expected seed-only estimate")
+	}
+	if math.Abs(r.Correction-off) > 3*r.CorrSigma || r.CorrSigma > 20 {
+		t.Fatalf("seeded correction %.1f ± %.1f, want %.1f", r.Correction, r.CorrSigma, off)
+	}
+	for tt := 1000.0; tt < 4600; tt += rng.ExpFloat64() * 15 {
+		e.Add("fast", tt-off+0.2, tt+rng.NormFloat64())
+	}
+	r = e.Estimate(4600 - off)
+	if r.SeedOnly || math.Abs(r.Correction-off) > 1 {
+		t.Fatalf("live correction %.2f (seedOnly=%v), want %.1f", r.Correction, r.SeedOnly, off)
+	}
+}
