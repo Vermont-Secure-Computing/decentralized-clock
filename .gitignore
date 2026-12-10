@@ -1,0 +1,2 @@
+sim/results/*.npz
+__pycache__/
