@@ -60,6 +60,7 @@ type Spec struct {
 	Group          string        // hashrate group: chains sharing hashpower share a group
 	TargetInterval time.Duration // difficulty controller's target block interval
 	RateSysSigma   float64       // systematic fractional rate noise (difficulty lag), rate mode
+	Weight         float64       // definition weight of this chain in PoW time (default 1); split across substreams
 	TimestampSigma float64       // rough header-timestamp noise [s], for documentation/defaults
 	Peers          []string
 	ResumeHash     string // last known tip hash from the state file ("" if none)
@@ -133,7 +134,7 @@ func Protocols() []string {
 // or one per substream if it is split.
 func (s Spec) Streams() []Stream {
 	if len(s.Substreams) == 0 {
-		return []Stream{{Name: s.Name, Group: s.Group, TargetInterval: s.TargetInterval, RateSysSigma: s.RateSysSigma, TimestampSigma: s.TimestampSigma}}
+		return []Stream{{Name: s.Name, Group: s.Group, TargetInterval: s.TargetInterval, RateSysSigma: s.RateSysSigma, TimestampSigma: s.TimestampSigma, Weight: s.weight()}}
 	}
 	out := make([]Stream, 0, len(s.Substreams))
 	for _, sub := range s.Substreams {
@@ -141,9 +142,16 @@ func (s Spec) Streams() []Stream {
 		if g == "" {
 			g = s.Group + "/" + sub.Name
 		}
-		out = append(out, Stream{Name: s.Name + "/" + sub.Name, Group: g, TargetInterval: sub.TargetInterval, RateSysSigma: s.RateSysSigma, TimestampSigma: s.TimestampSigma})
+		out = append(out, Stream{Name: s.Name + "/" + sub.Name, Group: g, TargetInterval: sub.TargetInterval, RateSysSigma: s.RateSysSigma, TimestampSigma: s.TimestampSigma, Weight: s.weight() / float64(len(s.Substreams))})
 	}
 	return out
+}
+
+func (s Spec) weight() float64 {
+	if s.Weight > 0 {
+		return s.Weight
+	}
+	return 1
 }
 
 // StreamFor resolves which stream a header belongs to ("" if it matches no substream).
@@ -166,6 +174,7 @@ type Stream struct {
 	TargetInterval time.Duration
 	RateSysSigma   float64
 	TimestampSigma float64 // prior timestamp noise [s], used until a stream has enough blocks to measure its own
+	Weight         float64 // share in the definition of PoW time (biases' weighted mean is zero)
 }
 
 // Debug is true when POWCLOCK_DEBUG is set; protocols log every message.

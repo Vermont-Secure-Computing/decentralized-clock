@@ -69,12 +69,12 @@
   </section>
   <section>
     <h2>Streams</h2>
-    <table><thead><tr><th>stream</th><th class="n">blocks</th><th class="n">rate ppm</th><th class="n">stamp ppm</th><th class="n">correction s</th><th></th></tr></thead>
+    <table><thead><tr><th>stream</th><th class="n">blocks</th><th class="n" title="offset from the weighted consensus of chains">bias s</th><th class="n" title="timestamp noise in use (learned)">noise s</th><th class="n" title="rate mode: block counts only">rate ppm</th><th></th></tr></thead>
     <tbody id="streams"></tbody></table>
   </section>
   <section>
     <h2>Peers</h2>
-    <table><thead><tr><th>peer</th><th>chain</th><th class="n">height</th><th class="n">first</th><th class="n">lag s</th><th class="n">last msg</th></tr></thead>
+    <table><thead><tr><th>peer</th><th>chain</th><th class="n">height</th><th class="n">rtt ms</th><th class="n">first</th><th class="n">lag s</th><th class="n">last msg</th></tr></thead>
     <tbody id="peers"></tbody></table>
   </section>
   <section class="wide">
@@ -179,15 +179,16 @@ function update(s) {
   $("meta").textContent = `${s.config || ""} · ${up}/${(s.peers || []).length} peers connected · window ${(s.window_s / 3600).toFixed(1)} h`;
   $("demo").style.display = s.demo ? "block" : "none";
 
-  $("streams").innerHTML = (s.streams || []).map(r => `<tr>
+  $("streams").innerHTML = (s.streams || []).filter(r => !r.seed || s.seed_only).map(r => `<tr>
     <td>${esc(r.name)}</td><td class="n">${r.blocks}</td>
-    <td class="n">${num(r.rate_ppm, 0)}</td><td class="n">${num(r.stamp_ppm, 1)}</td>
-    <td class="n">${r.correction == null ? "–" : num(r.correction, 2)}${r.correction_sigma == null ? "" : ' <span class="dim">±' + r.correction_sigma.toFixed(2) + "</span>"}</td>
-    <td>${r.rejected ? '<span class="tag">rejected</span>' : ""}${r.seed ? '<span class="tag seed">tip seed</span>' : ""}</td></tr>`).join("");
+    <td class="n">${r.seed ? '<span class="dim" title="correction from this tip">' + num(r.correction, 1) + "</span>" : r.bias == null ? "–" : num(r.bias, 1) + ' <span class="dim">±' + (r.bias_sigma || 0).toFixed(1) + "</span>"}</td>
+    <td class="n">${r.noise == null || r.seed ? "–" : r.noise.toFixed(1)}</td>
+    <td class="n">${num(r.rate_ppm, 0)}</td>
+    <td>${r.rejected ? '<span class="tag">quarantined</span>' : ""}${r.seed ? '<span class="tag seed">tip seed</span>' : ""}${r.gated ? ' <span class="dim">' + r.gated + " gated</span>" : ""}</td></tr>`).join("");
 
   $("peers").innerHTML = (s.peers || []).map(p => `<tr title="${esc(p.info || p.last_error || "")}">
     <td class="mono"><span class="dot ${p.connected ? "on" : ""}"></span>${esc(p.addr)}</td>
-    <td>${esc(p.chain)}</td><td class="n">${p.height || "–"}</td>
+    <td>${esc(p.chain)}</td><td class="n">${p.height || "–"}</td><td class="n">${p.rtt ? (p.rtt * 1000).toFixed(0) : "–"}</td>
     <td class="n">${p.announced ? Math.round(100 * p.first / p.announced) + "%" : "–"}</td>
     <td class="n">${p.mean_lag == null || !p.announced ? "–" : p.mean_lag.toFixed(2)}</td>
     <td class="n">${p.connected ? ago(Date.parse(p.last_msg) / 1000) : '<span class="dim">' + esc((p.last_error || "down").slice(0, 28)) + "</span>"}</td></tr>`).join("");

@@ -266,13 +266,33 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 		writeMessage(conn, message{command: cmdGetObjects, flags: flagRequest,
 			body: Encode(Section{"blocks": top, "prune": true})})
 	}
+	// Round-trip time via COMMAND_PING requests; arrivals are corrected by
+	// half of it.
+	var pingSent time.Time
+	var rtt float64
+	sendPing := func() {
+		pingSent = time.Now()
+		conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+		writeMessage(conn, message{expectReply: true, command: cmdPing, flags: flagRequest, body: Encode(Section{})})
+	}
+	sendPing()
+	lastPing := time.Now()
 	for {
 		conn.SetReadDeadline(time.Now().Add(20 * time.Minute))
 		m, err := readMessage(br)
 		if err != nil {
 			return err
 		}
-		local := c.now()
+		local := c.now() - rtt/2
+		if time.Since(lastPing) > time.Minute {
+			sendPing()
+			lastPing = time.Now()
+		}
+		if m.command == cmdPing && m.flags&flagResponse != 0 && !pingSent.IsZero() {
+			rtt = status.SetRTT(c.spec.Name, addr, time.Since(pingSent).Seconds())
+			pingSent = time.Time{}
+			continue
+		}
 		status.Touch(c.spec.Name, addr)
 		if chain.Debug {
 			log.Printf("[%s] %s: <- command %d flags %d (%d bytes)", c.spec.Name, addr, m.command, m.flags, len(m.body))

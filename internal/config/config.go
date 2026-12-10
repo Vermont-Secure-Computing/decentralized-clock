@@ -23,7 +23,7 @@ type Config struct {
 // protocol as a parameter, so new protocols need no config-code changes.
 var chainFields = map[string]bool{
 	"preset": true, "name": true, "protocol": true, "group": true, "target_interval": true,
-	"rate_sys_sigma": true, "peers": true, "enabled": true,
+	"rate_sys_sigma": true, "peers": true, "enabled": true, "weight": true, "timestamp_sigma": true,
 }
 
 func Load(path string) (*Config, error) {
@@ -104,6 +104,12 @@ func resolveChain(e table) (chain.Spec, error) {
 	}
 	if v, ok := num(e["rate_sys_sigma"]); ok {
 		s.RateSysSigma = v
+	}
+	if v, ok := num(e["weight"]); ok {
+		s.Weight = v
+	}
+	if v, ok := num(e["timestamp_sigma"]); ok {
+		s.TimestampSigma = v
 	}
 	var err error
 	if s.TargetInterval, err = dur(e, "target_interval", s.TargetInterval); err != nil {

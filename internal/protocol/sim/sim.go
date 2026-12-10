@@ -3,8 +3,10 @@
 // the GUI and estimator without network access. Also the smallest complete
 // example of a protocol plug-in.
 //
-// Params: clock_offset [s] (how far header time sits from the local clock),
-// timestamp_sigma [s], latency [s] (mean extra per-peer delay).
+// Params: clock_offset [s] (how far header time sits from the local clock;
+// a per-chain difference is a bias), latency [s] (mean extra per-peer delay),
+// attack_after [s] and attack_delay_per_min [s/min] (an eclipse attacker
+// delaying all peers more and more). timestamp_sigma is the chain field.
 package sim
 
 import (
@@ -23,6 +25,8 @@ type client struct {
 	spec                     chain.Spec
 	now                      func() float64
 	offset, tsSigma, latency float64
+	rampAfter, rampPerMin    float64 // attack: delay grows by rampPerMin s/min after rampAfter s
+	start                    float64
 }
 
 func num(m map[string]any, k string, def float64) float64 {
@@ -36,10 +40,16 @@ func num(m map[string]any, k string, def float64) float64 {
 }
 
 func newClient(spec chain.Spec, now func() float64) (chain.Client, error) {
+	if spec.TimestampSigma <= 0 {
+		spec.TimestampSigma = 1
+	}
 	return &client{spec: spec, now: now,
-		offset:  num(spec.Params, "clock_offset", 0),
-		tsSigma: num(spec.Params, "timestamp_sigma", 1),
-		latency: num(spec.Params, "latency", 0.3)}, nil
+		offset:     num(spec.Params, "clock_offset", 0),
+		tsSigma:    spec.TimestampSigma,
+		latency:    num(spec.Params, "latency", 0.3),
+		rampAfter:  num(spec.Params, "attack_after", -1),
+		rampPerMin: num(spec.Params, "attack_delay_per_min", 0),
+		start:      now()}, nil
 }
 
 func (c *client) Run(ctx context.Context, out chan<- chain.Announcement) {
@@ -70,6 +80,9 @@ func (c *client) Run(ctx context.Context, out chan<- chain.Announcement) {
 		}
 		for i, p := range c.spec.Peers {
 			delay := (0.05 + float64(i)*0.1 + rng.ExpFloat64()*c.latency)
+			if el := mined - c.start; c.rampAfter >= 0 && el > c.rampAfter {
+				delay += c.rampPerMin * (el - c.rampAfter) / 60 // an attacker delaying every peer, more and more
+			}
 			go func(p string, delay float64) {
 				time.Sleep(time.Duration(delay * float64(time.Second)))
 				status.Touch(c.spec.Name, p)

@@ -141,11 +141,15 @@ func main() {
 	defer tick.Stop()
 	saveTick := time.NewTicker(time.Minute)
 	defer saveTick.Stop()
+	sampleTick := time.NewTicker(10 * time.Second)
+	defer sampleTick.Stop()
 	defer store.Save()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-sampleTick.C:
+			dash.Sample()
 		case <-saveTick.C:
 			if err := store.Save(); err != nil {
 				log.Printf("state file: %v", err)
@@ -154,7 +158,9 @@ func main() {
 			if a.Seed {
 				sp := specByName[a.Chain]
 				ts := float64(a.Header.Timestamp.UnixNano()) / 1e9
-				est.Seed(a.Chain, a.Local, ts, sp.TargetInterval.Seconds(), sp.TimestampSigma)
+				if st := sp.StreamFor(a.Header); st != "" {
+					est.Seed(st, a.Local, ts, sp.TargetInterval.Seconds(), sp.TimestampSigma)
+				}
 				store.Update(a.Chain, a.Hash, a.Header.Timestamp.Unix(), a.Local)
 				continue
 			}
@@ -201,19 +207,23 @@ func report(r estimator.Result) {
 	}
 	fmt.Printf("  frequency  timestamp mode %s ppm ± %.1f   rate mode %s ppm ± %.0f\n",
 		ppm(r.StampY), r.StampSigma*1e6, ppm(r.RateY), r.RateSigma*1e6)
-	fmt.Printf("  %-20s %7s %10s %10s %12s\n", "stream", "blocks", "rate ppm", "stamp ppm", "corr s")
+	fmt.Printf("  %-22s %7s %14s %8s %10s\n", "stream", "blocks", "bias s", "noise s", "rate ppm")
 	for _, s := range r.Streams {
 		flag := ""
 		if s.Rejected {
-			flag = "  REJECTED"
+			flag = "  QUARANTINED"
+		}
+		if s.Gated > 0 {
+			flag += fmt.Sprintf("  (%d gated)", s.Gated)
 		}
 		if s.Seed {
-			flag += "  (seed)"
+			fmt.Printf("  %-22s %7s %+14.1f %8s %10s  (tip seed: correction)\n", s.Name, "-", s.Correction, "-", "-")
+			continue
 		}
-		corr := "           -"
-		if !math.IsNaN(s.Correction) {
-			corr = fmt.Sprintf("%+12.3f", s.Correction)
+		bias := "             -"
+		if !math.IsNaN(s.Bias) {
+			bias = fmt.Sprintf("%+8.1f ±%4.1f", s.Bias, s.BiasSigma)
 		}
-		fmt.Printf("  %-20s %7d %10s %10s %s%s\n", s.Name, s.Blocks, ppm(s.RateY), ppm(s.StampY), corr, flag)
+		fmt.Printf("  %-22s %7d %14s %8.1f %10s%s\n", s.Name, s.Blocks, bias, s.Noise, ppm(s.RateY), flag)
 	}
 }

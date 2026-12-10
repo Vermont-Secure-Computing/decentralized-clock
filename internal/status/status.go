@@ -17,6 +17,7 @@ type Peer struct {
 	Info      string    `json:"info"`     // e.g. user agent / protocol version
 	Height    int64     `json:"height"`   // height reported at handshake
 	LastErr   string    `json:"last_error"`
+	RTT       float64   `json:"rtt"` // smoothed round-trip time [s], 0 if unknown
 }
 
 var (
@@ -81,4 +82,18 @@ func Snapshot() []Peer {
 		return out[i].Addr < out[j].Addr
 	})
 	return out
+}
+
+// SetRTT records a round-trip measurement (smoothed) and returns the
+// smoothed value.
+func SetRTT(chain, addr string, rtt float64) float64 {
+	mu.Lock()
+	defer mu.Unlock()
+	p := get(chain, addr)
+	if p.RTT == 0 {
+		p.RTT = rtt
+	} else {
+		p.RTT += (rtt - p.RTT) * 0.2
+	}
+	return p.RTT
 }

@@ -41,6 +41,24 @@ type histPoint struct {
 	Sigma  *float64 `json:"sigma"`
 }
 
+// Sample appends a point to the offset history. Called on a timer by the
+// daemon, so the chart has data even when no browser is watching.
+func (s *Server) Sample() {
+	res := s.Estimate()
+	sys := float64(time.Now().UnixNano()) / 1e9
+	var offset *float64
+	if !math.IsNaN(res.Correction) {
+		off := sys - (s.LocalNow() + res.Correction)
+		offset = &off
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.history = append(s.history, histPoint{sys, offset, f(res.CorrSigma)})
+	if len(s.history) > 8640 { // one day at 10 s
+		s.history = s.history[len(s.history)-8640:]
+	}
+}
+
 // AddBlock records a newly observed block for the "recent blocks" panel.
 func (s *Server) AddBlock(o arrivals.Observation) {
 	s.mu.Lock()
@@ -78,6 +96,10 @@ type streamJSON struct {
 	CorrSigma  *float64 `json:"correction_sigma"`
 	Rejected   bool     `json:"rejected"`
 	Seed       bool     `json:"seed"`
+	Bias       *float64 `json:"bias"`
+	BiasSigma  *float64 `json:"bias_sigma"`
+	Noise      *float64 `json:"noise"`
+	Gated      int      `json:"gated"`
 }
 
 type peerJSON struct {
@@ -127,7 +149,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	streams := make([]streamJSON, 0, len(res.Streams))
 	for _, st := range res.Streams {
 		streams = append(streams, streamJSON{st.Name, st.Blocks, f(st.RateY * 1e6), f(st.RateSigma * 1e6),
-			f(st.StampY * 1e6), f(st.StampSigma * 1e6), f(st.Correction), f(st.CorrSigma), st.Rejected, st.Seed})
+			f(st.StampY * 1e6), f(st.StampSigma * 1e6), f(st.Correction), f(st.CorrSigma), st.Rejected, st.Seed,
+			f(st.Bias), f(st.BiasSigma), f(st.Noise), st.Gated})
 	}
 	out["streams"] = streams
 
@@ -150,13 +173,6 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	for i := len(s.blocks) - 1; i >= 0 && len(blocks) < 15; i-- {
 		b := s.blocks[i]
 		blocks = append(blocks, blockJSON{b.Stream, b.Hash, b.Local, b.Timestamp, b.FirstPeer})
-	}
-	if time.Since(s.lastH) >= 10*time.Second {
-		s.lastH = time.Now()
-		s.history = append(s.history, histPoint{sys, offset, f(res.CorrSigma)})
-		if len(s.history) > 8640 { // one day at 10 s
-			s.history = s.history[len(s.history)-8640:]
-		}
 	}
 	hist := append([]histPoint(nil), s.history...)
 	s.mu.Unlock()

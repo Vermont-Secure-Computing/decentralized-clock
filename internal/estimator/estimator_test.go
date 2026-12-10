@@ -3,122 +3,141 @@ package estimator
 import (
 	"math"
 	"math/rand"
+	"sort"
 	"testing"
 	"time"
 
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/chain"
 )
 
-// Synthetic chains, a local clock off by +40 ppm and +12 s, and one chain
-// whose arrivals are delayed by an attacker. The estimator should recover
-// the clock and reject the attacked chain.
-func TestRecoversClockAndRejectsAttack(t *testing.T) {
-	rng := rand.New(rand.NewSource(1))
-	const y0, off0, days = 40e-6, 12.0, 1.0
-	local := func(tt float64) float64 { return off0 + tt*(1+y0) }
-	streams := []chain.Stream{
-		{Name: "fast", TargetInterval: 13 * time.Second, RateSysSigma: 0.01},
-		{Name: "mid", TargetInterval: 60 * time.Second, RateSysSigma: 0.01},
-		{Name: "slow", TargetInterval: 120 * time.Second, RateSysSigma: 0.01},
-		{Name: "attacked", TargetInterval: 75 * time.Second, RateSysSigma: 0.01},
-	}
-	sigma := map[string]float64{"fast": 1, "mid": 20, "slow": 30, "attacked": 20}
-	e := New(DefaultConfig(days*86400), streams)
-	for _, s := range streams {
-		T := s.TargetInterval.Seconds()
-		for tt := rng.ExpFloat64() * T; tt < days*86400; tt += rng.ExpFloat64() * T {
+type ev struct {
+	stream    string
+	local, ts float64
+}
+
+// gen makes time-ordered observations for streams with given intervals,
+// timestamp noise and constant biases; local clock = off0 + t(1+y0).
+func gen(rng *rand.Rand, dur, off0, y0 float64, spec map[string][3]float64, extra func(name string, t float64) float64) []ev {
+	var out []ev
+	for name, p := range spec {
+		T, sig, bias := p[0], p[1], p[2]
+		for t := rng.ExpFloat64() * T; t < dur; t += rng.ExpFloat64() * T {
 			delay := 0.3 * rng.ExpFloat64()
-			if s.Name == "attacked" {
-				delay += 300 * tt / (days * 86400) // ramp to 5 minutes
+			if extra != nil {
+				delay += extra(name, t)
 			}
-			e.Add(s.Name, local(tt+delay), tt+rng.NormFloat64()*sigma[s.Name])
+			arr := t + delay
+			out = append(out, ev{name, off0 + arr*(1+y0), t + bias + rng.NormFloat64()*sig})
 		}
 	}
-	now := local(days * 86400)
-	r := e.Estimate(now)
-	trueCorr := days*86400 - now
-	if math.Abs(r.Correction-trueCorr) > 1.0 {
-		t.Errorf("correction %.3f, want %.3f", r.Correction, trueCorr)
+	sort.Slice(out, func(i, j int) bool { return out[i].local < out[j].local })
+	return out
+}
+
+func streamsOf(spec map[string][3]float64) []chain.Stream {
+	var ss []chain.Stream
+	for name, p := range spec {
+		ss = append(ss, chain.Stream{Name: name, TargetInterval: time.Duration(p[0] * float64(time.Second)),
+			RateSysSigma: 0.01, TimestampSigma: p[1]})
 	}
-	if math.Abs(r.StampY-y0) > 5e-6 {
-		t.Errorf("stamp y %.2e, want %.2e", r.StampY, y0)
-	}
+	sort.Slice(ss, func(i, j int) bool { return ss[i].Name < ss[j].Name })
+	return ss
+}
+
+func find(r Result, name string) StreamResult {
 	for _, s := range r.Streams {
-		if s.Name == "attacked" && !s.Rejected {
-			t.Errorf("attacked stream not rejected: %+v", s)
+		if s.Name == name {
+			return s
 		}
-		if s.Name != "attacked" && s.Rejected {
-			t.Errorf("honest stream rejected: %+v", s)
+	}
+	return StreamResult{}
+}
+
+// Recover offset and frequency with per-chain biases, and quarantine a
+// chain whose arrivals an attacker delays more and more.
+func TestRecoversClockAndQuarantinesAttack(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	const y0, off0, dur = 40e-6, 12.0, 86400.0
+	spec := map[string][3]float64{ // T, sigma_ts, bias
+		"fast": {15, 5, +3}, "mid": {60, 20, -25}, "slow": {120, 30, +10}, "attacked": {75, 10, +12},
+	}
+	evs := gen(rng, dur, off0, y0, spec, func(name string, t float64) float64 {
+		if name == "attacked" && t > dur/2 {
+			return 300 * (t - dur/2) / (dur / 2) // ramp to 5 minutes
 		}
+		return 0
+	})
+	e := New(DefaultConfig(3600), streamsOf(spec))
+	for _, v := range evs {
+		e.Add(v.stream, v.local, v.ts)
+	}
+	now := off0 + dur*(1+y0)
+	r := e.Estimate(now)
+	// PoW time is the consensus: true time + weighted mean bias of healthy
+	// chains (equal weights) minus mean delay. Expect within a few seconds of
+	// true + mean(+3,-25,+10) ~ true - 4.
+	want := dur - now + (3-25+10)/3.0
+	if math.Abs(r.Correction-want) > 3 {
+		t.Errorf("correction %.2f, want ~%.2f (±%.2f)", r.Correction, want, r.CorrSigma)
+	}
+	if math.Abs(r.StampY-y0) > 3*r.StampSigma {
+		t.Errorf("freq %.2e want %.2e", r.StampY, y0)
+	}
+	if !find(r, "attacked").Rejected {
+		t.Errorf("attacked stream not quarantined: %+v", find(r, "attacked"))
+	}
+	for _, n := range []string{"fast", "mid", "slow"} {
+		if find(r, n).Rejected {
+			t.Errorf("%s quarantined", n)
+		}
+	}
+	// relative biases recovered: mid - fast ~ -28
+	if d := find(r, "mid").Bias - find(r, "fast").Bias; math.Abs(d-(-28)) > 4 {
+		t.Errorf("relative bias mid-fast %.1f, want -28", d)
 	}
 }
 
-// With only tip seeds, the clock should land within the expected spread;
-// once live data arrives, seeds should no longer matter.
 func TestSeedOnlyThenLive(t *testing.T) {
-	streams := []chain.Stream{{Name: "fast", TargetInterval: 15 * time.Second, RateSysSigma: 0.01}}
-	cfg := DefaultConfig(3600)
-	e := New(cfg, streams)
-	const off = 7.0 // true = local + off
+	spec := map[string][3]float64{"a": {15, 5, 0}, "b": {60, 20, 0}}
+	e := New(DefaultConfig(3600), streamsOf(spec))
+	const off = 7.0
 	rng := rand.New(rand.NewSource(3))
-	// tips: true now = 1000; tip mined age ~Exp(T) ago
-	for _, c := range []struct {
-		name string
-		T    float64
-	}{{"a", 15}, {"b", 60}, {"c", 75}, {"d", 120}} {
-		age := rng.ExpFloat64() * c.T
-		e.Seed(c.name, 1000-off, 1000-age, c.T, 2)
-	}
+	e.Seed("a", 1000-off, 1000-rng.ExpFloat64()*15, 15, 5)
+	e.Seed("b", 1000-off, 1000-rng.ExpFloat64()*60, 60, 20)
 	r := e.Estimate(1000 - off)
-	if !r.SeedOnly {
-		t.Fatal("expected seed-only estimate")
+	if !r.SeedOnly || math.Abs(r.Correction-off) > 3*r.CorrSigma+5 || r.CorrSigma > 30 {
+		t.Fatalf("seeded: %.1f ± %.1f (seedOnly=%v), want %.1f", r.Correction, r.CorrSigma, r.SeedOnly, off)
 	}
-	if math.Abs(r.Correction-off) > 3*r.CorrSigma || r.CorrSigma > 20 {
-		t.Fatalf("seeded correction %.1f ± %.1f, want %.1f", r.Correction, r.CorrSigma, off)
-	}
-	for tt := 1000.0; tt < 4600; tt += rng.ExpFloat64() * 15 {
-		e.Add("fast", tt-off+0.2, tt+rng.NormFloat64())
+	for _, v := range gen(rng, 3600, -off, 0, spec, nil) {
+		e.Add(v.stream, v.local+1000, v.ts+1000)
 	}
 	r = e.Estimate(4600 - off)
-	if r.SeedOnly || math.Abs(r.Correction-off) > 1 {
-		t.Fatalf("live correction %.2f (seedOnly=%v), want %.1f", r.Correction, r.SeedOnly, off)
+	if r.SeedOnly || math.Abs(r.Correction-off) > 2 {
+		t.Fatalf("live: %.2f ± %.2f, want %.1f", r.Correction, r.CorrSigma, off)
 	}
 }
 
-// A stream with a single block still contributes an offset (via the
-// shared slope), and one wild timestamp doesn't drag a fitted stream.
-func TestSingleBlockAndOutlier(t *testing.T) {
-	streams := []chain.Stream{
-		{Name: "fast", TargetInterval: 15 * time.Second, RateSysSigma: 0.01, TimestampSigma: 5},
-		{Name: "slow", TargetInterval: 600 * time.Second, RateSysSigma: 0.02, TimestampSigma: 90},
-	}
-	e := New(DefaultConfig(3600), streams)
-	const off = -485.0 // local clock 485 s fast
+// One wild timestamp is gated; a single block on a slow chain still gets a bias.
+func TestOutlierGatedAndSingleBlock(t *testing.T) {
 	rng := rand.New(rand.NewSource(5))
-	k := 0
-	for tt := 0.0; tt < 3600; tt += rng.ExpFloat64() * 15 {
-		ts := tt + rng.NormFloat64()*5
-		if k == 20 {
-			ts += 250 // one miner with a skewed clock
-		}
-		k++
-		e.Add("fast", tt-off+0.3, ts)
-	}
-	e.Add("slow", 1800-off+0.3, 1800+10)
-	r := e.Estimate(3600 - off)
-	var slow, fast StreamResult
-	for _, s := range r.Streams {
-		switch s.Name {
-		case "slow":
-			slow = s
-		case "fast":
-			fast = s
+	spec := map[string][3]float64{"fast": {15, 5, 0}, "slow": {600, 90, 0}}
+	evs := gen(rng, 3600, -485, 0, map[string][3]float64{"fast": spec["fast"]}, nil)
+	evs[100].ts += 250
+	e := New(DefaultConfig(3600), streamsOf(spec))
+	for i, v := range evs {
+		e.Add(v.stream, v.local, v.ts)
+		if i == len(evs)/2 {
+			e.Add("slow", v.local, v.local+485+10)
 		}
 	}
-	if math.IsNaN(slow.Correction) || math.Abs(slow.Correction-off) > 3*slow.CorrSigma {
-		t.Fatalf("single-block stream: %+v", slow)
+	r := e.Estimate(3600 - 485)
+	if f := find(r, "fast"); f.Gated < 1 || f.Rejected {
+		t.Fatalf("outlier not gated (or stream quarantined): %+v", f)
 	}
-	if math.Abs(fast.Correction-off) > 2 {
-		t.Fatalf("outlier dragged fast stream: %+v", fast)
+	if s := find(r, "slow"); math.IsNaN(s.Bias) {
+		t.Fatalf("single-block stream has no bias: %+v", s)
+	}
+	if math.Abs(r.Correction-485) > 2 {
+		t.Fatalf("correction %.2f", r.Correction)
 	}
 }

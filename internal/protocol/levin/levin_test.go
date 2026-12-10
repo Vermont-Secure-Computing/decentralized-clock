@@ -78,8 +78,15 @@ func TestAgainstFakePeer(t *testing.T) {
 		writeMessage(conn, message{command: cmdObjects, flags: flagRequest,
 			body: Encode(Section{"blocks": []Section{{"block": blob}}, "current_blockchain_height": U64(3500000)})})
 		writeMessage(conn, message{expectReply: true, command: cmdTimedSync, flags: flagRequest, body: Encode(Section{})})
-		if r, err := readMessage(br); err == nil && r.command == cmdTimedSync && r.flags == flagResponse {
-			answered <- true
+		for i := 0; i < 5; i++ { // skip our client's ping etc.
+			r, err := readMessage(br)
+			if err != nil {
+				break
+			}
+			if r.command == cmdTimedSync && r.flags == flagResponse {
+				answered <- true
+				break
+			}
 		}
 		writeMessage(conn, message{command: cmdFluffy, flags: flagRequest,
 			body: Encode(Section{"b": Section{"block": blob}, "current_blockchain_height": U64(3500001)})})

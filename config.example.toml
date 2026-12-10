@@ -13,6 +13,8 @@ state_file = "powclock-state.json"  # last known tips: next boot catches up and 
 [[chain]]
 preset = "bitcoin"
 peers = ["192.0.2.10:8333", "198.51.100.20"]   # port defaults to the preset's
+# weight = 1         # share in the *definition* of PoW time (default 1 per chain)
+# timestamp_sigma = 90  # prior timestamp noise [s]; learned from data afterwards
 
 [[chain]]
 preset = "dogecoin"

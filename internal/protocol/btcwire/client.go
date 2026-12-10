@@ -164,15 +164,31 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 		catchUp = true
 	}
 
+	// Round-trip time to this peer: arrivals are corrected by half of it, the
+	// one piece of propagation delay we can measure ourselves.
+	var pingNonce [8]byte
+	var pingSent time.Time
+	var rtt float64
+	sendPing := func() {
+		rand.Read(pingNonce[:])
+		pingSent = time.Now()
+		send("ping", pingNonce[:])
+	}
+	sendPing()
+	lastPing := time.Now()
+
 	for {
-		// No block for a long time is suspicious; a ping keeps NATs open and
-		// the read deadline catches dead peers.
+		// The read deadline catches dead peers.
 		conn.SetReadDeadline(time.Now().Add(20 * time.Minute))
 		cmd, payload, err := readMsg(br, c.p.magic)
 		if err != nil {
 			return err
 		}
-		local := c.now() // stamp as early as possible
+		local := c.now() - rtt/2 // stamp as early as possible, less the last hop
+		if time.Since(lastPing) > time.Minute {
+			sendPing()
+			lastPing = time.Now()
+		}
 		status.Touch(c.spec.Name, addr)
 		if chain.Debug {
 			log.Printf("[%s] %s: <- %s (%d bytes)", c.spec.Name, addr, cmd, len(payload))
@@ -180,6 +196,10 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 		switch cmd {
 		case "ping":
 			send("pong", payload)
+		case "pong":
+			if len(payload) == 8 && bytes.Equal(payload, pingNonce[:]) && !pingSent.IsZero() {
+				rtt = status.SetRTT(c.spec.Name, addr, time.Since(pingSent).Seconds())
+			}
 		case "inv":
 			for _, h := range parseInv(payload) {
 				out <- chain.Announcement{Chain: c.spec.Name, Peer: addr, Hash: HashString(h), Local: local}

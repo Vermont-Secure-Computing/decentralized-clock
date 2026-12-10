@@ -1,13 +1,10 @@
-// Package estimator implements the windowed clock estimators validated in
-// sim/powclock_sim.py:
+// Package estimator turns block observations into a clock.
 //
+//   - timestamp mode: a Kalman filter over [offset, frequency, per-stream
+//     bias] (see kalman.go). PoW time is *defined* as the weighted consensus
+//     of the chains (biases sum to zero), so no external reference is used.
 //   - rate mode: fractional frequency error from block counts and target
-//     intervals only (trusts nobody's clock);
-//   - timestamp mode: linear fit of header timestamps against local arrival,
-//     giving frequency and time (a PoW-weighted consensus of miner clocks).
-//
-// Streams are combined by inverse variance with iterative k-sigma rejection,
-// so a stream whose peers are being delayed is dropped rather than followed.
+//     intervals only, over a window. Trusts nobody's clock; a cross-check.
 package estimator
 
 import (
@@ -21,45 +18,158 @@ import (
 type obs struct{ x, u float64 } // x = local reading, u = timestamp - x
 
 type series struct {
-	stream chain.Stream
-	obs    []obs // sorted by x (arrivals come in order; insertion keeps it sorted)
+	stream  chain.Stream
+	idx     int
+	obs     []obs   // recent observations, for rate mode and block counts
+	r2      float64 // EWMA of squared innovations, to learn timestamp noise
+	nInnov  int
+	lastInn float64
+	gated   int
+	zEWMA   float64 // signed normalized innovation, smoothed: detects drift onset
+	onset   float64 // local time the current drift began
+}
+
+// entry is one filter input, kept so history can be replayed.
+type entry struct {
+	c       int
+	t, z, R float64
+	seed    bool
+}
+
+type checkpoint struct {
+	kf  *kalman
+	pos int // index into entries of the first entry after the checkpoint
+	t   float64
 }
 
 // Config tunes the estimator.
 type Config struct {
-	Window    float64 // averaging window [s]
-	RejectK   float64 // k-sigma rejection threshold
-	TimeFloor float64 // systematic floor on per-stream time error [s] (peer latency)
-	MinBlocks int     // minimum blocks in window for a stream to count
-	Start     float64 // local reading when observation began (partial first window)
-	FreqPrior float64 // assumed frequency error bound before any stream can measure it
+	Window     float64 // rate-mode window and block-count window [s]
+	RejectK    float64 // gate: reject a block whose innovation exceeds k sigma
+	MinBlocks  int     // rate mode: minimum blocks in window
+	Start      float64 // local reading when observation began
+	FreqPrior  float64 // initial frequency uncertainty (fractional)
+	OscWander  float64 // oscillator frequency random walk per sqrt(day)
+	BiasWander float64 // stream bias random walk [s per sqrt(day)]
+	TimeFloor  float64 // minimum timestamp noise per block [s]
 }
 
 func DefaultConfig(window float64) Config {
-	return Config{Window: window, RejectK: 5, TimeFloor: 0.5, MinBlocks: 5, FreqPrior: 1e-4}
+	return Config{Window: window, RejectK: 5, MinBlocks: 5, FreqPrior: 1e-4,
+		OscWander: 2e-6, BiasWander: 1, TimeFloor: 0.5}
 }
 
 type Estimator struct {
 	mu     sync.Mutex
 	cfg    Config
 	series map[string]*series
+	names  []string
+	kf     *kalman
 	seeds  map[string]seed
+
+	entries     []entry
+	checkpoints []checkpoint
 }
 
-// seed is a boot-time estimate from one chain's current tip.
-type seed struct {
-	ts, local, T, sigma float64
-}
+type seed struct{ ts, local, T, sigma float64 }
 
 func New(cfg Config, streams []chain.Stream) *Estimator {
 	e := &Estimator{cfg: cfg, series: map[string]*series{}, seeds: map[string]seed{}}
-	for _, s := range streams {
-		e.series[s.Name] = &series{stream: s}
+	w := make([]float64, len(streams))
+	for i, s := range streams {
+		e.series[s.Name] = &series{stream: s, idx: i}
+		e.names = append(e.names, s.Name)
+		w[i] = s.Weight
+		if w[i] == 0 {
+			w[i] = 1
+		}
 	}
+	e.kf = newKalman(len(streams), w, cfg.FreqPrior, cfg.OscWander, cfg.BiasWander)
+	e.checkpoints = []checkpoint{{kf: e.kf.clone(), pos: 0, t: math.Inf(-1)}}
 	return e
 }
 
-// Add records one block observation.
+const checkpointEvery = 6 * 3600.0
+
+// feed runs one entry through the filter, keeping the replay log, taking
+// checkpoints, and rewinding if the entry pushed its stream into quarantine.
+func (e *Estimator) feed(en entry, gate float64) (bool, float64, float64) {
+	last := e.checkpoints[len(e.checkpoints)-1]
+	if en.t-last.t >= checkpointEvery && e.kf.inited {
+		e.checkpoints = append(e.checkpoints, checkpoint{kf: e.kf.clone(), pos: len(e.entries), t: en.t})
+		if len(e.checkpoints) > 6 { // keep about 1.5 days of history
+			drop := e.checkpoints[1].pos
+			e.entries = append([]entry(nil), e.entries[drop:]...)
+			e.checkpoints = e.checkpoints[1:]
+			for i := range e.checkpoints {
+				e.checkpoints[i].pos -= drop
+			}
+		}
+	}
+	e.entries = append(e.entries, en)
+	wasQ := e.kf.quar[en.c] != nil
+	ok, innov, sig := e.kf.measure(en.c, en.t, en.z, en.R, gate, en.seed)
+	if !wasQ && e.kf.quar[en.c] != nil {
+		e.rewind(en.c)
+	}
+	return ok, innov, sig
+}
+
+// rewind rebuilds the filter from the last checkpoint before stream c began
+// drifting, replaying everything except c's data from the drift onset. An
+// attacker who slowly ramps delays on one chain thus leaves no residue in
+// the offset or frequency estimate once the chain is quarantined.
+func (e *Estimator) rewind(c int) {
+	var s *series
+	for _, x := range e.series {
+		if x.idx == c {
+			s = x
+		}
+	}
+	onset := s.onset
+	ci := 0
+	for i, cp := range e.checkpoints {
+		if cp.t <= onset-60 {
+			ci = i
+		}
+	}
+	cp := e.checkpoints[ci]
+	kf := cp.kf.clone()
+	for _, en := range e.entries[cp.pos:] {
+		if en.c == c && en.t >= onset {
+			if kf.quar[c] == nil {
+				kf.predict(en.t)
+				kf.quar[c] = &quarantine{since: en.t, betaRef: kf.x[2+c], refVar: kf.measVar(c),
+					b: en.z - kf.x[0], p: en.R + kf.P[0][0], hourMark: en.t, hourValue: en.z - kf.x[0]}
+			}
+			continue
+		}
+		kf.measure(en.c, en.t, en.z, en.R, e.cfg.RejectK, en.seed)
+	}
+	if kf.quar[c] == nil { // onset after all logged data: keep the live quarantine
+		kf.quar[c] = e.kf.quar[c]
+	}
+	e.kf = kf
+}
+
+// noiseVar is the timestamp noise variance used for stream s: its prior
+// until enough innovations are seen, then the learned value.
+func (e *Estimator) noiseVar(s *series) float64 {
+	sig := s.stream.TimestampSigma
+	if sig <= 0 {
+		sig = 30
+	}
+	v := sig * sig
+	if s.nInnov >= 10 {
+		// Learn downward freely, upward only to 2x the prior sigma: an
+		// attacker ramping delays must not be able to widen the gate.
+		v = math.Min(s.r2, 4*sig*sig)
+	}
+	return math.Max(v, e.cfg.TimeFloor*e.cfg.TimeFloor)
+}
+
+// Add records one live block observation. Observations should arrive in
+// roughly increasing local time (they do, from the network).
 func (e *Estimator) Add(stream string, local, timestamp float64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -72,36 +182,70 @@ func (e *Estimator) Add(stream string, local, timestamp float64) {
 	s.obs = append(s.obs, obs{})
 	copy(s.obs[i+1:], s.obs[i:])
 	s.obs[i] = o
+
+	ok, innov, sig := e.feed(entry{c: s.idx, t: local, z: o.u, R: e.noiseVar(s)}, e.cfg.RejectK)
+	// drift-onset tracking: the smoothed, signed normalized innovation stays
+	// near zero for an honest stream; record when it last was.
+	if !math.IsNaN(innov) && sig > 0 {
+		prev := s.zEWMA
+		s.zEWMA += (innov/sig - s.zEWMA) * 0.05
+		// an honest stream's smoothed innovation keeps changing sign; a
+		// drifting one goes one-sided. Onset = last sign change, less a margin.
+		if prev == 0 || (prev > 0) != (s.zEWMA > 0) {
+			s.onset = local - 600
+		}
+	}
+	if ok {
+		// learn this stream's noise: innovation variance minus the filter's share
+		R := e.noiseVar(s)
+		hph := sig*sig - R
+		// clip at 3 sigma so single large innovations don't inflate the estimate
+		r := math.Max(math.Min(innov*innov, 9*sig*sig)-hph, 0)
+		if s.nInnov == 0 {
+			s.r2 = r
+		} else {
+			s.r2 += (r - s.r2) * 0.05
+		}
+		s.nInnov++
+		s.lastInn = innov
+	} else {
+		s.gated++
+	}
 }
 
-// Seed records a chain tip fetched at connect time. The age of the newest
-// block when we connect is exponential with mean T (memoryless), so
-//
-//	true time at local reading x  ~  ts + T,   variance T^2 + sigma_ts^2.
-//
-// Keeps the newest tip per chain; for the same tip, the earliest receipt.
-func (e *Estimator) Seed(chain string, local, ts, T, tsSigma float64) {
+// Seed records a chain tip fetched at connect time. The newest block's age
+// when we connect is exponential with mean T (memoryless), so the tip says
+// true time at local reading x ~ ts + T, variance T^2 + sigma_ts^2.
+func (e *Estimator) Seed(stream string, local, ts, T, tsSigma float64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	old, ok := e.seeds[chain]
-	if ok && (old.ts > ts || (old.ts == ts && old.local <= local)) {
+	s := e.series[stream]
+	if s == nil {
 		return
 	}
-	e.seeds[chain] = seed{ts: ts, local: local, T: T, sigma: tsSigma}
+	if old, ok := e.seeds[stream]; ok && old.ts >= ts {
+		return // one seed per stream: the first tip seen
+	}
+	e.seeds[stream] = seed{ts: ts, local: local, T: T, sigma: tsSigma}
+	e.feed(entry{c: s.idx, t: local, z: ts + T - local, R: T*T + tsSigma*tsSigma, seed: true}, 0)
 }
 
-// StreamResult is one stream's contribution.
+// StreamResult is one stream's state.
 type StreamResult struct {
 	Name       string
-	Blocks     int
-	RateY      float64 // fractional frequency error, rate mode (NaN if unavailable)
+	Blocks     int     // in the window
+	RateY      float64 // rate-mode fractional frequency error (NaN if too few blocks)
 	RateSigma  float64
-	StampY     float64 // fractional frequency error, timestamp mode
-	StampSigma float64
-	Correction float64 // estimated (true - local) at now [s]
+	Bias       float64 // beta: this stream's offset from the ensemble [s]
+	BiasSigma  float64
+	Noise      float64 // timestamp noise in use [s]
+	Correction float64 // this stream's own view: theta + beta [s]
 	CorrSigma  float64
-	Rejected   bool // rejected from the timestamp-mode time combination
-	Seed       bool // a boot-time tip seed, not a live stream
+	Gated      int  // blocks rejected by the innovation gate
+	Rejected   bool // quarantined: excluded from the ensemble
+	Seed       bool // display row for a boot-time tip seed
+	StampY     float64
+	StampSigma float64
 }
 
 // Result is the ensemble estimate.
@@ -109,181 +253,67 @@ type Result struct {
 	Now        float64
 	RateY      float64
 	RateSigma  float64
-	StampY     float64
+	StampY     float64 // oscillator frequency error from the filter
 	StampSigma float64
-	Correction float64 // add to the local reading to get estimated true time
+	Correction float64 // add to the local reading to get PoW time
 	CorrSigma  float64
-	SeedOnly   bool // the time estimate rests only on boot-time tip seeds
+	SeedOnly   bool // only boot-time tip seeds so far
 	Streams    []StreamResult
 }
 
-// Estimate computes the ensemble over [now-Window, now] and prunes old data.
 func (e *Estimator) Estimate(now float64) Result {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	x0 := math.Max(now-e.cfg.Window, e.cfg.Start)
 	W := now - x0
-	if W <= 0 {
-		W, x0 = 1e-9, now
+	res := Result{Now: now, RateY: math.NaN(), StampY: math.NaN(), Correction: math.NaN()}
+	k := e.kf
+	theta, vt, meanBias := k.defined(now)
+	have := k.live > 0 || len(e.seeds) > 0
+	if have {
+		res.Correction, res.CorrSigma = theta, math.Sqrt(vt)
+		res.SeedOnly = k.live == 0
 	}
-	res := Result{Now: now}
-	var rateV, corrV []est
-	names := make([]string, 0, len(e.series))
-	for k := range e.series {
-		names = append(names, k)
+	if k.live > 0 {
+		res.StampY, res.StampSigma = 1/(1+k.x[1])-1, math.Sqrt(k.P[1][1])
 	}
-	sort.Strings(names)
-	// Pass 1: per-stream rate estimate and robust timestamp fit (own slope).
-	type perStream struct {
-		win    []obs // inliers used for the offset
-		s2     float64
-		fitted bool
-	}
-	ps := make([]perStream, 0, len(names))
-	var slopeV []est // slope b of u = a + b x, one per fitted stream
-	for _, name := range names {
+	var rateV []est
+	for _, name := range e.names {
 		s := e.series[name]
-		// prune anything older than 2 windows
 		cut := sort.Search(len(s.obs), func(i int) bool { return s.obs[i].x >= now-2*e.cfg.Window })
 		s.obs = s.obs[cut:]
 		i := sort.Search(len(s.obs), func(i int) bool { return s.obs[i].x >= x0 })
-		win := s.obs[i:]
-		sr := StreamResult{Name: name, Blocks: len(win), RateY: math.NaN(), StampY: math.NaN(), Correction: math.NaN()}
-		p := perStream{win: win}
-		if len(win) >= e.cfg.MinBlocks {
+		n := len(s.obs) - i
+		c := 2 + s.idx
+		sr := StreamResult{Name: name, Blocks: n, RateY: math.NaN(), Correction: math.NaN(), Bias: math.NaN(),
+			StampY: math.NaN(), Gated: s.gated, Rejected: k.quar[s.idx] != nil, Noise: math.Sqrt(e.noiseVar(s))}
+		if n >= e.cfg.MinBlocks && W > 0 {
 			T := s.stream.TargetInterval.Seconds()
-			n := float64(len(win))
-			sr.RateY = W/(n*T) - 1
+			sr.RateY = W/(float64(n)*T) - 1
 			sys := s.stream.RateSysSigma
-			sr.RateSigma = math.Sqrt(1/n + sys*sys)
-			rateV = append(rateV, est{sr.RateY, sr.RateSigma * sr.RateSigma, len(res.Streams)})
-
-			if inl, b, vb, s2, ok := robustFit(win); ok {
-				sr.StampY, sr.StampSigma = 1/(1+b)-1, math.Sqrt(vb)
-				fl := e.cfg.TimeFloor / W
-				slopeV = append(slopeV, est{b, vb + fl*fl, len(res.Streams)})
-				p = perStream{win: inl, s2: s2, fitted: true}
-			}
+			sr.RateSigma = math.Sqrt(1/float64(n) + sys*sys)
+			rateV = append(rateV, est{sr.RateY, sr.RateSigma * sr.RateSigma, 0})
 		}
-		if !p.fitted {
-			sig := s.stream.TimestampSigma
-			if sig <= 0 {
-				sig = 30
+		if s.nInnov > 0 || e.seeds[name].T > 0 {
+			// bias relative to the consensus (the filter's own beta has an
+			// arbitrary common mode)
+			sr.Bias, sr.BiasSigma = k.x[c]-meanBias, math.Sqrt(k.relBiasVar(s.idx))
+			if q := k.quar[s.idx]; q != nil {
+				sr.Bias, sr.BiasSigma = q.b-meanBias, math.Sqrt(q.p)
 			}
-			p.s2 = sig * sig
+			sr.Correction = theta + sr.Bias
+			sr.CorrSigma = math.Sqrt(vt + sr.BiasSigma*sr.BiasSigma)
 		}
-		ps = append(ps, p)
 		res.Streams = append(res.Streams, sr)
 	}
-
-	// The frequency error belongs to the local oscillator, so all streams
-	// share one slope. Without enough data yet, assume |y| <~ FreqPrior.
-	bC, vbC := 0.0, e.cfg.FreqPrior*e.cfg.FreqPrior
-	if len(slopeV) > 0 {
-		var sb float64
-		bC, sb, _ = combine(slopeV, e.cfg.RejectK)
-		vbC = sb * sb
-	}
-	res.StampY, res.StampSigma = 1/(1+bC)-1, math.Sqrt(vbC)
-	if len(slopeV) == 0 {
-		res.StampY, res.StampSigma = math.NaN(), math.Inf(1)
-	}
-
-	// Pass 2: every stream with at least one block contributes an offset,
-	// using the shared slope. One Bitcoin block counts for little, but counts.
-	for k, p := range ps {
-		n := float64(len(p.win))
-		if n == 0 {
-			continue
+	for _, name := range e.names {
+		if sd, ok := e.seeds[name]; ok {
+			res.Streams = append(res.Streams, StreamResult{Name: name + " (tip seed)", RateY: math.NaN(), Bias: math.NaN(),
+				StampY: math.NaN(), Correction: sd.ts + sd.T - sd.local, CorrSigma: math.Sqrt(sd.T*sd.T + sd.sigma*sd.sigma), Seed: true})
 		}
-		var sx, su float64
-		for _, o := range p.win {
-			sx += o.x
-			su += o.u
-		}
-		xm, um := sx/n, su/n
-		c := um + bC*(now-xm)
-		vc := p.s2/n + (now-xm)*(now-xm)*vbC
-		res.Streams[k].Correction, res.Streams[k].CorrSigma = c, math.Sqrt(vc)
-		corrV = append(corrV, est{c, vc + e.cfg.TimeFloor*e.cfg.TimeFloor, k})
 	}
-	liveTime := len(corrV)
-	seedNames := make([]string, 0, len(e.seeds))
-	for k := range e.seeds {
-		seedNames = append(seedNames, k)
-	}
-	sort.Strings(seedNames)
-	for _, name := range seedNames {
-		sd := e.seeds[name]
-		c := sd.ts + sd.T - sd.local
-		v := sd.T*sd.T + sd.sigma*sd.sigma
-		res.Streams = append(res.Streams, StreamResult{Name: name + " (tip seed)", RateY: math.NaN(), StampY: math.NaN(),
-			Correction: c, CorrSigma: math.Sqrt(v), Seed: true})
-		corrV = append(corrV, est{c, v, len(res.Streams) - 1})
-	}
-	res.SeedOnly = liveTime == 0 && len(corrV) > 0
-	var rej []int
 	res.RateY, res.RateSigma, _ = combine(rateV, e.cfg.RejectK)
-	res.Correction, res.CorrSigma, rej = combine(corrV, e.cfg.RejectK)
-	for _, i := range rej {
-		res.Streams[i].Rejected = true
-	}
 	return res
-}
-
-// robustFit regresses u = a + b x, then drops points more than 4 robust
-// sigmas (MAD-based) from the line and refits, so one miner with a badly
-// set clock cannot drag a stream. Returns the inliers, slope, its variance
-// and the residual variance.
-func robustFit(win []obs) (inl []obs, b, vb, s2 float64, ok bool) {
-	inl = win
-	for iter := 0; iter < 3; iter++ {
-		n := float64(len(inl))
-		if n < 5 {
-			return nil, 0, 0, 0, false
-		}
-		var sx, su float64
-		for _, o := range inl {
-			sx += o.x
-			su += o.u
-		}
-		xm, um := sx/n, su/n
-		var sxx, sxu float64
-		for _, o := range inl {
-			dx := o.x - xm
-			sxx += dx * dx
-			sxu += dx * (o.u - um)
-		}
-		if sxx <= 0 {
-			return nil, 0, 0, 0, false
-		}
-		b = sxu / sxx
-		res := make([]float64, len(inl))
-		var rss float64
-		for i, o := range inl {
-			res[i] = o.u - um - b*(o.x-xm)
-			rss += res[i] * res[i]
-		}
-		s2 = rss / (n - 2)
-		vb = s2 / sxx
-		abs := make([]float64, len(res))
-		for i, r := range res {
-			abs[i] = math.Abs(r)
-		}
-		sort.Float64s(abs)
-		scale := math.Max(1.4826*abs[len(abs)/2], 0.5) // timestamps are whole seconds
-		var keep []obs
-		for i, o := range inl {
-			if math.Abs(res[i]) <= 4*scale {
-				keep = append(keep, o)
-			}
-		}
-		if len(keep) == len(inl) {
-			return inl, b, vb, s2, true
-		}
-		inl = keep
-	}
-	return inl, b, vb, s2, len(inl) >= 5
 }
 
 type est struct {
@@ -291,8 +321,7 @@ type est struct {
 	idx         int
 }
 
-// combine: inverse-variance mean with iterative k-sigma rejection.
-// Returns the mean, its sigma, and the stream indices rejected.
+// combine: inverse-variance mean with iterative k-sigma rejection (rate mode).
 func combine(es []est, k float64) (float64, float64, []int) {
 	ok := make([]bool, len(es))
 	for i, e := range es {

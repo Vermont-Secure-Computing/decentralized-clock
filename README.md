@@ -23,6 +23,26 @@ The client has two observables, and keeps them separate on purpose:
 
 Rate mode is "time from first principles", and it's poor: worse than a cheap quartz crystal. Timestamp mode is excellent, but what it measures is time as miners report it, and anyone forging it has to pay for hashpower.
 
+## How PoW time is defined and estimated
+
+PoW time is **defined** as the weighted consensus of the chains' timestamps, the same way International Atomic Time is defined as the weighted average of an ensemble of clocks rather than measured against a truer one. No NTP, GPS or other reference enters anywhere.
+
+A Kalman filter tracks the local oscillator's offset $\theta$, its frequency error $b$, and a bias $\beta_c$ for every stream. Each block measures
+
+$$z = \text{ts} - x_{\text{arrival}} = \theta + \beta_c + \varepsilon, \qquad \varepsilon \sim \mathcal{N}(0, \sigma_c^2)$$
+
+PoW time is then $x + \theta + \sum_c w_c\beta_c / \sum_c w_c$ over healthy streams. Each $\beta_c$ captures how a chain's timestamps systematically sit relative to the others: template age, typical propagation, pool habits. Over time these biases are learned, so the chains stop disagreeing (e.g. Dogecoin's ~28 s lag behind DigiByte becomes a known bias, not noise). A shared bias common to all chains is part of the definition.
+
+- **Precision weights** come from each stream's timestamp noise $\sigma_c$. It starts from the preset and is learned from the data, but only downward or up to 2× the prior, so an attacker can't widen the gate.
+- **Definition weights** $w_c$ (`weight = ...` per chain, default 1, split across substreams) decide whose consensus *defines* PoW time. This is where chain value belongs: a chain's weight is how far it can move the time scale.
+- **Gating:** a block whose innovation exceeds $5\sigma$ is dropped (a single badly set miner clock).
+- **Quarantine and rewind:** three gated blocks in a row quarantine a stream. The filter then **rewinds** to a checkpoint before the stream started drifting (detected as the last sign change of its smoothed innovation) and replays history without it, so an attacker who slowly ramps delays leaves no residue in the offset or frequency. A quarantined stream rejoins when it returns to its old bias, or after 24 h stable at a new one.
+- **Last-hop latency:** round-trip times to each peer are measured with pings, and arrivals are corrected by half the RTT.
+- **Boot:** chain-tip seeds (below) enter the same filter as wide measurements.
+- **Rate mode** (block counts against target intervals, no timestamps at all) stays as the reference-free cross-check.
+
+![dashboard demo](docs/dashboard-demo.png)
+
 ## Trust model
 
 - **The user controls the peer list.** No DNS seeds and no hardcoded peers.
