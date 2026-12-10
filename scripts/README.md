@@ -1,5 +1,7 @@
 # Test scripts
 
+**Prerequisite:** Go 1.21+ to build from source. See "Installing Go" in the main [README](../README.md#installing-go) (macOS: `brew install go`; Windows: `winget install GoLang.Go`; Linux: the official tarball from go.dev/dl). Without Go, the scripts fall back to a prebuilt binary.
+
 Run from anywhere. If Go isn't installed, the scripts fetch a prebuilt binary from the `binaries` branch (Linux, macOS, Windows; amd64/arm64). Everything is written to `test-output/` (gitignored).
 
 ```

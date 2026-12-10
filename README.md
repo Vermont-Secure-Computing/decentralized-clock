@@ -82,7 +82,52 @@ Latest run (`sim/results/summary.md`):
 
 ## Running the daemon
 
-Pure Go standard library, no dependencies. One static binary per platform:
+Pure Go standard library, no dependencies. One static binary per platform.
+
+### Installing Go
+
+Building needs Go 1.21 or newer (check with `go version`). There are no other dependencies. If you'd rather not install Go, the test scripts fetch a prebuilt binary from the `binaries` branch.
+
+**macOS**
+
+```
+brew install go
+```
+
+Or use the installer from https://go.dev/dl/.
+
+**Linux (any distribution, official build)**
+
+Distribution packages are often too old (Ubuntu 22.04 ships 1.18), so the official tarball is the safe choice:
+
+```
+V=$(curl -s 'https://go.dev/VERSION?m=text' | head -1)        # latest, e.g. go1.25.x
+ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+curl -LO "https://go.dev/dl/$V.linux-$ARCH.tar.gz"
+sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf "$V.linux-$ARCH.tar.gz"
+echo 'export PATH=$PATH:/usr/local/go/bin' >> ~/.bashrc
+export PATH=$PATH:/usr/local/go/bin
+go version
+```
+
+On Ubuntu 24.04+ / Debian 13+, `sudo apt install golang-go` is new enough.
+
+**Windows**
+
+```
+winget install GoLang.Go
+```
+
+Or use the MSI installer from https://go.dev/dl/. Open a new terminal afterwards.
+
+**Then build:**
+
+```
+go build -o powclock ./cmd/powclock      # Windows: go build -o powclock.exe ./cmd/powclock
+go test ./...
+```
+
+Quick start:
 
 ```
 go build -o powclock ./cmd/powclock      # or: GOOS=windows GOARCH=amd64 go build ...
