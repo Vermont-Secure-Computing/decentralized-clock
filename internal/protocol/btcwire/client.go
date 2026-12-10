@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"strconv"
 	"time"
 
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/chain"
@@ -76,11 +75,7 @@ func newClient(spec chain.Spec, now func() float64) (chain.Client, error) {
 
 func (c *client) Run(ctx context.Context, out chan<- chain.Announcement) {
 	for _, peer := range c.spec.Peers {
-		addr := peer
-		if _, _, err := net.SplitHostPort(addr); err != nil && c.p.port != 0 {
-			addr = net.JoinHostPort(addr, strconv.Itoa(c.p.port))
-		}
-		go c.peerLoop(ctx, addr, out)
+		go c.peerLoop(ctx, c.addr(peer), out)
 	}
 	<-ctx.Done()
 }

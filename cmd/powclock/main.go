@@ -24,6 +24,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "discover" {
+		if err := discoverCmd(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	cfgPath := flag.String("config", "powclock.toml", "config file")
 	listPresets := flag.Bool("presets", false, "list built-in chain presets and protocols, then exit")
 	flag.Parse()

@@ -68,10 +68,15 @@ Pure Go standard library, no dependencies. One static binary per platform:
 go build -o powclock ./cmd/powclock      # or: GOOS=windows GOARCH=amd64 go build ...
 cp config.example.toml powclock.toml     # add your own peers
 ./powclock -presets                      # built-in chains and protocols
+./powclock discover bitcoin              # find candidate peers (see below)
 ./powclock -config powclock.toml
 ```
 
 Every minute it prints the PoW-derived time, the local oscillator's frequency error in both modes, and a per-stream table showing which streams were rejected. It also appends every first-seen block to `arrivals.csv` for offline analysis.
+
+### Finding peers
+
+`powclock discover <chain>` resolves the chain's DNS seeds, handshakes with up to 60 candidates, and flags peers whose height disagrees with the median or whose user agent matches a known-bad pattern (for example, Zcash fork nodes). It then prints a `[[chain]]` block with the fastest clean responders, at most one per /16 network. This is a one-off helper whose output you review. The running clock never uses DNS seeds. `-candidates a,b,c` adds your own addresses, and `-n` sets how many peers to suggest.
 
 ### Layout
 
@@ -79,6 +84,8 @@ Every minute it prints the PoW-derived time, the local oscillator's frequency er
 cmd/powclock/            main + protocols.go (one blank import per protocol)
 internal/chain/          plug-in boundary: Spec, Client, Announcement, registry, presets
 internal/protocol/btcwire/  Bitcoin wire protocol (BTC, BCH, LTC, DOGE w/ AuxPoW, ZEC, DGB)
+internal/protocol/levin/    Monero P2P (Levin framing + epee portable storage)
+internal/discover/       opt-in peer discovery: DNS seeds -> probe -> vetted list
 internal/arrivals/       earliest arrival across peers, per-peer lag statistics
 internal/estimator/      rate + timestamp estimators, k-sigma rejection (port of sim/)
 internal/config/         TOML-subset loader, preset resolution
@@ -91,6 +98,6 @@ Chains are plug and play: see [docs/ADDING_A_CHAIN.md](docs/ADDING_A_CHAIN.md). 
 
 1. ~~Simulator: settle the estimator.~~
 2. ~~Go daemon core: plugin registry, config, arrival book, estimator, Bitcoin-wire protocol.~~ (Needs testing against live nodes.)
-3. Kaspa (gRPC; first external dependency), Monero (Levin), Ergo, ETC (devp2p via go-ethereum).
+3. ~~Monero (Levin)~~, ~~peer discovery~~. Next: Kaspa (gRPC; first external dependency), Ergo, ETC (devp2p via go-ethereum).
 4. PoW verification, robust (heavy-tailed) timestamp regression, a Kalman filter in place of fixed windows.
 5. Live dashboard: convergence, error against the window, per-peer lag, attack detection.

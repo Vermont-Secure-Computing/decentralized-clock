@@ -51,6 +51,7 @@ btcwire.RegisterHeaderFormat("newlayout", parseNewLayout)
    ```
 
 4. Add a blank import in `cmd/powclock/protocols.go`.
+5. Optional: implement `chain.Prober` (handshake, report height, user agent and RTT) so `powclock discover` works for it, and put `dns_seeds` in the preset's Params. `internal/protocol/levin` is a compact example of a complete non-Bitcoin protocol.
 
 The arrival book (earliest across peers), the estimator, the k-sigma rejection and the CSV log all work automatically.
 

@@ -15,7 +15,7 @@ func TestExampleConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Window != 24*time.Hour || len(c.Chains) != 3 {
+	if c.Window != 24*time.Hour || len(c.Chains) != 4 {
 		t.Fatalf("window %v chains %d", c.Window, len(c.Chains))
 	}
 	if c.Chains[0].Name != "bitcoin" || len(c.Chains[0].Peers) != 2 || c.Chains[0].Params["magic"].(int64) != 0xd9b4bef9 {

@@ -5,4 +5,5 @@ package main
 // blank import here.
 import (
 	_ "github.com/Vermont-Secure-Computing/decentralized-clock/internal/protocol/btcwire"
+	_ "github.com/Vermont-Secure-Computing/decentralized-clock/internal/protocol/levin"
 )

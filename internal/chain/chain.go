@@ -65,6 +65,21 @@ type Client interface {
 	Run(ctx context.Context, out chan<- Announcement)
 }
 
+// PeerInfo is what a quick probe learns about a candidate peer.
+type PeerInfo struct {
+	Addr      string
+	UserAgent string
+	Height    int64
+	Protocol  int64
+	RTT       time.Duration
+}
+
+// Prober is optionally implemented by a Client so `powclock discover` can
+// vet candidate peers (handshake only, then disconnect).
+type Prober interface {
+	Probe(ctx context.Context, addr string) (PeerInfo, error)
+}
+
 // Factory builds a Client for a Spec. now returns the local clock reading.
 type Factory func(spec Spec, now func() float64) (Client, error)
 
