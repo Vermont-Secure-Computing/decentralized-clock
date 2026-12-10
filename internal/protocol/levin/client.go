@@ -259,6 +259,9 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 			return err
 		}
 		local := c.now()
+		if chain.Debug {
+			log.Printf("[%s] %s: <- command %d flags %d (%d bytes)", c.spec.Name, addr, m.command, m.flags, len(m.body))
+		}
 		switch m.command {
 		case cmdNewBlock, cmdFluffy:
 			a, err := parseBlockNotify(m.body)

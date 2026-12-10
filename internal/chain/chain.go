@@ -15,6 +15,7 @@ package chain
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"sync"
 	"time"
@@ -158,3 +159,6 @@ type Stream struct {
 	TargetInterval time.Duration
 	RateSysSigma   float64
 }
+
+// Debug is true when POWCLOCK_DEBUG is set; protocols log every message.
+var Debug = os.Getenv("POWCLOCK_DEBUG") != ""

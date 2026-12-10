@@ -84,6 +84,7 @@ func main() {
 		logw = csv.NewWriter(f)
 		if st, _ := f.Stat(); st.Size() == 0 {
 			logw.Write([]string{"stream", "hash", "local_arrival", "header_timestamp", "first_peer"})
+			logw.Flush()
 		}
 		defer logw.Flush()
 	}

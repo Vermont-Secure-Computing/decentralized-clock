@@ -153,6 +153,9 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 			return err
 		}
 		local := c.now() // stamp as early as possible
+		if chain.Debug {
+			log.Printf("[%s] %s: <- %s (%d bytes)", c.spec.Name, addr, cmd, len(payload))
+		}
 		switch cmd {
 		case "ping":
 			send("pong", payload)

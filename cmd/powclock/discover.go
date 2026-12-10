@@ -19,6 +19,7 @@ func discoverCmd(args []string) error {
 	maxProbe := fs.Int("probe", 60, "max candidates to probe")
 	pick := fs.Int("n", 8, "peers to suggest")
 	extra := fs.String("candidates", "", "comma-separated extra candidate addresses")
+	noSeeds := fs.Bool("noseeds", false, "skip DNS seeds; probe only -candidates")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: powclock discover [flags] <chain>\n\nResolves the chain's DNS seeds, handshakes with candidates, and prints a peer list to review.")
 		fs.PrintDefaults()
@@ -60,5 +61,18 @@ func discoverCmd(args []string) error {
 	if *extra != "" {
 		ex = strings.Split(*extra, ",")
 	}
+	if *noSeeds {
+		spec.Params = copyWithout(spec.Params, "dns_seeds")
+	}
 	return discover.Run(ctx, spec, prober, discover.Options{MaxProbe: *maxProbe, Pick: *pick, Extra: ex}, os.Stdout)
+}
+
+func copyWithout(m map[string]any, drop string) map[string]any {
+	out := map[string]any{}
+	for k, v := range m {
+		if k != drop {
+			out[k] = v
+		}
+	}
+	return out
 }

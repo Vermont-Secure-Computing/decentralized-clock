@@ -4,3 +4,5 @@ __pycache__/
 /powclock.exe
 powclock.toml
 arrivals.csv
+test-output/
+powclock-test-*.tar.gz
