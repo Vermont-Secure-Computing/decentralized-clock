@@ -1,2 +1,2 @@
-Prebuilt powclock test binaries (built from main @ 1ff8d4d).
+Prebuilt powclock test binaries (built from main @ 5ceaca3).
 The scripts on main fetch these automatically when Go is not installed.
