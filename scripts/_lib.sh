@@ -1,14 +1,17 @@
 # Shared helpers for the test scripts. Sourced, not run.
 
-# ensure_binary: make sure ./powclock exists. Tries, in order: an existing
-# ./powclock, building with Go, the prebuilt binary on the 'binaries'
+# ensure_binary: make sure ./powclock exists and is current. Tries, in order:
+# building with Go (always, when available), an existing ./powclock, the prebuilt binary on the 'binaries'
 # branch, a GitHub release via the gh CLI. Exits with instructions if none works.
 ensure_binary() {
-  [ -x ./powclock ] && return 0
+  # With Go available, always rebuild: the dashboard is compiled into the
+  # binary, so a stale ./powclock after `git pull` shows the old interface.
+  # (Incremental builds take a second or two.)
   if command -v go >/dev/null 2>&1; then
     echo "building ./powclock with $(go version)"
     go build -o powclock ./cmd/powclock && return 0
   fi
+  [ -x ./powclock ] && { echo "using existing ./powclock (no Go found; may be out of date)"; return 0; }
   os=$(uname -s | tr '[:upper:]' '[:lower:]')
   arch=$(uname -m)
   case "$arch" in x86_64|amd64) arch=amd64 ;; arm64|aarch64) arch=arm64 ;; esac

@@ -238,7 +238,7 @@ function update(s) {
   $("rate").textContent = ppmWithErr(s.rate_ppm, s.rate_sigma_ppm) + (s.rate_ppm != null && !rateMeaningful ? " (not yet meaningful)" : "");
 
   const up = (s.peers || []).filter(p => p.connected).length;
-  $("meta").textContent = `${s.config || ""} · ${up}/${(s.peers || []).length} peers connected`;
+  $("meta").textContent = `v${s.version || "?"} · ${s.config || ""} · ${up}/${(s.peers || []).length} peers connected`;
   $("demo").style.display = s.demo ? "block" : "none";
 
   $("streams").innerHTML = (s.streams || []).filter(r => !r.seed || s.seed_only).map(r => `<tr>

@@ -28,6 +28,7 @@ type Server struct {
 	Window    time.Duration
 	Config    string // config file path, shown in the header
 	Demo      bool   // any chain uses the synthetic "sim" protocol
+	Version   string
 
 	mu      sync.Mutex
 	blocks  []arrivals.Observation // newest last
@@ -149,6 +150,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"blocks_hour":      res.BlocksHour,
 		"config":           s.Config,
 		"demo":             s.Demo,
+		"version":          s.Version,
 	}
 	var powTime, offset *float64
 	if !math.IsNaN(res.Correction) {

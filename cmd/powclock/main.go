@@ -28,6 +28,9 @@ import (
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/state"
 )
 
+// version is shown at startup and in the dashboard header; bump with UI changes.
+const version = "0.3.0"
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "discover" {
 		if err := discoverCmd(os.Args[2:]); err != nil {
@@ -58,6 +61,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	log.Printf("powclock %s", version)
 	clock := localclock.New()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -105,6 +109,7 @@ func main() {
 		LocalNow:  clock.Now,
 		Window:    cfg.Window,
 		Config:    *cfgPath,
+		Version:   version,
 	}
 	for _, sp := range cfg.Chains {
 		if sp.Protocol == "sim" {
