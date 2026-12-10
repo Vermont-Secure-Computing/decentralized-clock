@@ -14,7 +14,7 @@ for c in "${chains[@]}"; do
   echo "== discover $c"
   ./powclock discover -probe 40 -n 6 "$c" > "test-output/discover_$c.txt" 2>&1
   status=$?
-  reach=$(grep -cE '^# [0-9a-f.:\[\]]+ +[0-9.]+(ms|s) ' "test-output/discover_$c.txt" || true)
+  reach=$(grep -cE '^# [^ ]+ +[0-9.]+(ms|s|µs) ' "test-output/discover_$c.txt" || true)
   grep -E '^# seed ' "test-output/discover_$c.txt" | sed 's/^/   /'
   echo "   exit=$status  responding peers=$reach"
   grep -E '^peers = ' "test-output/discover_$c.txt" | sed 's/^/   /'
