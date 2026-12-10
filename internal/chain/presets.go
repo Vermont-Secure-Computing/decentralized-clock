@@ -35,25 +35,27 @@ var Presets = map[string]Spec{
 	"zcash": {
 		Name: "zcash", Protocol: "btcwire", Group: "equihash",
 		TargetInterval: 75 * time.Second, RateSysSigma: 0.005, TimestampSigma: 20,
-		Params: map[string]any{"magic": int64(0x6427e924), "port": int64(8233), "protocol_version": int64(170120), "header_format": "zcash", "dns_seeds": []any{"dnsseed.z.cash", "dnsseed.str4d.xyz", "mainnet.seeder.zfnd.org", "mainnet.is.yolo.money"}, "suspect_user_agents": []any{"MagicBean:7.2.0"}}, // VERIFY protocol_version
+		Params: map[string]any{"magic": int64(0x6427e924), "port": int64(8233), "protocol_version": int64(170120), "header_format": "zcash", "dns_seeds": []any{"dnsseed.z.cash", "dnsseed.str4d.xyz", "mainnet.seeder.zfnd.org", "mainnet.is.yolo.money"}, "suspect_user_agents": []any{"MagicBean:7.2.0"}}, // protocol_version accepted by live peers
 	},
 	"monero": {
 		Name: "monero", Protocol: "levin", Group: "randomx",
 		TargetInterval: 120 * time.Second, RateSysSigma: 0.01, TimestampSigma: 30,
 		Params: map[string]any{"port": int64(18080),
-			"dns_seeds": []any{"seeds.moneroseeds.se", "seeds.moneroseeds.ae.org", "seeds.moneroseeds.ch", "seeds.moneroseeds.li"}}, // VERIFY seeds
+			// monerod's DNS seeds are defunct; it falls back to these IP seeds
+			// (src/p2p/net_node.inl, mainnet).
+			"seed_nodes": []any{"176.9.0.187:18080", "88.198.163.90:18080", "192.99.8.110:18080", "37.187.74.171:18080", "88.99.195.15:18080", "5.104.84.64:18080"}},
 	},
 	"digibyte": {
 		Name: "digibyte", Protocol: "btcwire", Group: "digibyte",
 		TargetInterval: 15 * time.Second, RateSysSigma: 0.01, TimestampSigma: 20,
-		Params: map[string]any{"magic": int64(0xdab6c3fa), "port": int64(12024), "protocol_version": int64(70017), "header_format": "bitcoin80", "dns_seeds": []any{"seed1.digibyte.io", "seed2.digibyte.io", "seed3.digibyte.io"}}, // VERIFY
-		// Algorithm is encoded in version bits 9-11. VERIFY values against DigiByte's primitives/block.h.
+		Params: map[string]any{"magic": int64(0xdab6c3fa), "port": int64(12024), "protocol_version": int64(70019), "header_format": "bitcoin80", "dns_seeds": []any{"seed.digibyte.io", "seed.diginode.tools", "seed.digibyte.link", "seed.aroundtheblock.app", "seed.tuyul.cc"}}, // checked against DigiByte-Core src/kernel/chainparams.cpp, version.h
+		// Algorithm is in version bits 8-11 (BLOCK_VERSION_ALGO = 15<<8), from primitives/block.h.
 		Substreams: []Substream{
-			{Name: "scrypt", Mask: 0x0E00, Value: 0x0000, Group: "scrypt", TargetInterval: 75 * time.Second},
-			{Name: "sha256", Mask: 0x0E00, Value: 0x0200, Group: "sha256", TargetInterval: 75 * time.Second},
-			{Name: "skein", Mask: 0x0E00, Value: 0x0600, TargetInterval: 75 * time.Second},
-			{Name: "qubit", Mask: 0x0E00, Value: 0x0800, TargetInterval: 75 * time.Second},
-			{Name: "odocrypt", Mask: 0x0E00, Value: 0x0E00, TargetInterval: 75 * time.Second},
+			{Name: "scrypt", Mask: 0x0F00, Value: 0x0000, Group: "scrypt", TargetInterval: 75 * time.Second},
+			{Name: "sha256", Mask: 0x0F00, Value: 0x0200, Group: "sha256", TargetInterval: 75 * time.Second},
+			{Name: "skein", Mask: 0x0F00, Value: 0x0600, TargetInterval: 75 * time.Second},
+			{Name: "qubit", Mask: 0x0F00, Value: 0x0800, TargetInterval: 75 * time.Second},
+			{Name: "odocrypt", Mask: 0x0F00, Value: 0x0E00, TargetInterval: 75 * time.Second},
 		},
 	},
 }

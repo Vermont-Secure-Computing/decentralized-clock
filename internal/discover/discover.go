@@ -32,6 +32,15 @@ type result struct {
 
 func Run(ctx context.Context, spec chain.Spec, prober chain.Prober, opt Options, w io.Writer) error {
 	cands := append([]string{}, opt.Extra...)
+	fixed, _ := spec.Params["seed_nodes"].([]any)
+	for _, a := range fixed {
+		if s, ok := a.(string); ok {
+			cands = append(cands, s)
+		}
+	}
+	if len(fixed) > 0 {
+		fmt.Fprintf(w, "# %d fixed seed nodes\n", len(fixed))
+	}
 	seeds, _ := spec.Params["dns_seeds"].([]any)
 	for _, s := range seeds {
 		host, _ := s.(string)
