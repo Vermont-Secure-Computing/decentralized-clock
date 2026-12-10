@@ -1,2 +1,6 @@
 sim/results/*.npz
 __pycache__/
+/powclock
+/powclock.exe
+powclock.toml
+arrivals.csv

@@ -1,0 +1,40 @@
+# powclock configuration. Copy to powclock.toml and add YOUR peers.
+# There are no default peers or DNS seeds: who you listen to is your choice.
+# Run `powclock -presets` to list built-in chains.
+
+window = "24h"            # averaging window for the estimators
+report_interval = "60s"
+log_file = "arrivals.csv" # every first-seen block, for offline analysis
+reject_k = 5              # streams further than k sigma from the ensemble are dropped
+
+[[chain]]
+preset = "bitcoin"
+peers = ["192.0.2.10:8333", "198.51.100.20"]   # port defaults to the preset's
+
+[[chain]]
+preset = "dogecoin"
+peers = ["192.0.2.30"]
+
+[[chain]]
+preset = "zcash"
+peers = ["192.0.2.40"]
+
+[[chain]]
+preset = "digibyte"        # split into five per-algorithm streams
+peers = ["192.0.2.50"]
+enabled = false
+
+# A chain with no preset, defined entirely here. Any chain speaking the
+# Bitcoin wire protocol works without code changes.
+[[chain]]
+name = "litecoin-custom"
+protocol = "btcwire"
+group = "scrypt"           # shares hashpower with dogecoin (merge-mined)
+target_interval = "150s"
+rate_sys_sigma = 0.02
+magic = 0xdbb6c0fb         # network magic as a little-endian uint32
+port = 9333
+protocol_version = 70015
+header_format = "bitcoin80" # bitcoin80 | auxpow80 | zcash
+peers = ["192.0.2.60"]
+enabled = false

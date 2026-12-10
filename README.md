@@ -60,10 +60,37 @@ Latest run (`sim/results/summary.md`):
 ![error vs window](sim/results/error_vs_window.png)
 ![attack](sim/results/attack_timeseries.png)
 
+## Running the daemon
+
+Pure Go standard library, no dependencies. One static binary per platform:
+
+```
+go build -o powclock ./cmd/powclock      # or: GOOS=windows GOARCH=amd64 go build ...
+cp config.example.toml powclock.toml     # add your own peers
+./powclock -presets                      # built-in chains and protocols
+./powclock -config powclock.toml
+```
+
+Every minute it prints the PoW-derived time, the local oscillator's frequency error in both modes, and a per-stream table showing which streams were rejected. It also appends every first-seen block to `arrivals.csv` for offline analysis.
+
+### Layout
+
+```
+cmd/powclock/            main + protocols.go (one blank import per protocol)
+internal/chain/          plug-in boundary: Spec, Client, Announcement, registry, presets
+internal/protocol/btcwire/  Bitcoin wire protocol (BTC, BCH, LTC, DOGE w/ AuxPoW, ZEC, DGB)
+internal/arrivals/       earliest arrival across peers, per-peer lag statistics
+internal/estimator/      rate + timestamp estimators, k-sigma rejection (port of sim/)
+internal/config/         TOML-subset loader, preset resolution
+internal/localclock/     the oscillator being disciplined (monotonic clock)
+```
+
+Chains are plug and play: see [docs/ADDING_A_CHAIN.md](docs/ADDING_A_CHAIN.md). A Bitcoin-wire chain needs only config. A new protocol is one package plus one import line.
+
 ## Roadmap
 
 1. ~~Simulator: settle the estimator.~~
-2. Go daemon: one static binary, a TOML config with the user's peers, and Bitcoin-wire chains (BTC, DOGE, ZEC) plus Kaspa (gRPC).
-3. Monero (Levin), Ergo, ETC (devp2p via go-ethereum), DigiByte split by algorithm.
+2. ~~Go daemon core: plugin registry, config, arrival book, estimator, Bitcoin-wire protocol.~~ (Needs testing against live nodes.)
+3. Kaspa (gRPC; first external dependency), Monero (Levin), Ergo, ETC (devp2p via go-ethereum).
 4. PoW verification, robust (heavy-tailed) timestamp regression, a Kalman filter in place of fixed windows.
 5. Live dashboard: convergence, error against the window, per-peer lag, attack detection.
