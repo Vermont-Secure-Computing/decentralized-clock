@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 mins=${1:-30}
 cfg=${2:-test-output/live.toml}
 [ -f "$cfg" ] || { echo "no $cfg; run scripts/03_make_config.sh first"; exit 1; }
-[ -x ./powclock ] || go build -o powclock ./cmd/powclock
+. scripts/_lib.sh; ensure_binary
 rm -f test-output/arrivals.csv
 echo "== running for $mins min; log: test-output/live_run.log (Ctrl-C stops early)"
 POWCLOCK_DEBUG=1 ./powclock -config "$cfg" > test-output/live_run.log 2>&1 &

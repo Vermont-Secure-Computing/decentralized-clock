@@ -23,4 +23,5 @@ for f in test-output/discover_*.txt; do
   fi
 done
 echo "wrote $out with $n chain(s)"
+[ "$n" -gt 0 ] || { echo "no chains with peers; check test-output/discover_*.txt"; exit 1; }
 cat "$out"

@@ -1,6 +1,6 @@
 # Test scripts
 
-Run from anywhere. Everything is written to `test-output/` (gitignored).
+Run from anywhere. If Go isn't installed, the scripts fetch a prebuilt binary from the latest GitHub release (needs the `gh` CLI, logged in), or tell you which file to download. Everything is written to `test-output/` (gitignored).
 
 ```
 scripts/01_build_and_unit_test.sh   # offline: go test + build

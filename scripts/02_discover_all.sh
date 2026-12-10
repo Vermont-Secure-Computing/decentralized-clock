@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p test-output
-[ -x ./powclock ] || go build -o powclock ./cmd/powclock
+. scripts/_lib.sh; ensure_binary
 chains=("$@")
 if [ ${#chains[@]} -eq 0 ]; then
   chains=(bitcoin bitcoin-cash litecoin dogecoin zcash digibyte monero)
