@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sovereign Time: a clock kept by proof-of-work</title>
+<title>Sovereign Clock: a clock kept by proof-of-work</title>
 <meta name="description" content="Run your own decentralized, permissionless time server. powclock keeps time using nothing but proof-of-work networks, with no NTP, no GPS and no time authority.">
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
 <nav>
-  <a class="brand" href="./">Sovereign Time <span>· powclock</span></a>
+  <a class="brand" href="./">Sovereign Clock <span>· powclock</span></a>
   <div class="links">
     <a href="#how">How it works</a>
     <a href="#networks">Networks</a>
@@ -28,6 +28,7 @@
   <div class="cta">
     <a class="btn primary" href="#run">Run your own</a>
     <a class="btn" href="physics.html">Read the physics</a>
+    <a class="btn" href="sovereign-clock-physics.pdf">Technical note (PDF)</a>
     <a class="btn" href="https://github.com/Vermont-Secure-Computing/decentralized-clock">View source</a>
   </div>
 </header>
@@ -115,7 +116,7 @@ open http://127.0.0.1:8077/</pre>
 <section id="credits">
   <div class="wrap">
     <h2>Open source &amp; acknowledgements</h2>
-    <p class="dim">powclock is developed in the open at <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock">Vermont-Secure-Computing/decentralized-clock</a>. It was designed and written in collaboration with <a href="https://www.anthropic.com/claude">Claude</a> (Anthropic), from the first simulation through the protocol clients, the ensemble filter and this page.</p>
+    <p class="dim">powclock is open source under the MIT license, developed in the open at <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock">Vermont-Secure-Computing/decentralized-clock</a>. It was designed and written in collaboration with <a href="https://www.anthropic.com/claude">Claude</a> (Anthropic), from the first simulation through the protocol clients, the ensemble filter and this page.</p>
     <p class="dim">It stands on the shoulders of the node implementations whose protocols it speaks (Bitcoin Core, Dogecoin Core, Litecoin Core, DigiByte Core, zcashd and Zebra, monerod), on decades of time-scale work by the timing community, and on the research below.</p>
     <ol class="refs">
       <li><span class="t">BIPM, Circular T and International Atomic Time:</span> about 450 atomic clocks in about 85 laboratories. <a href="https://www.bipm.org/en/-/2024-02-23-circulart-updates">bipm.org</a></li>
@@ -126,12 +127,13 @@ open http://127.0.0.1:8077/</pre>
       <li><span class="t">BIP 54, Consensus Cleanup</span> (the timewarp fix). <a href="https://bitcoinops.org/en/topics/time-warp/">Bitcoin Optech: time warp</a></li>
       <li><span class="t">Roughtime</span>, IETF draft (signed rough time). <a href="https://datatracker.ietf.org/doc/draft-ietf-ntp-roughtime/">datatracker</a></li>
     </ol>
-    <p class="dim">More, with the caveats, on <a href="physics.html">the physics page</a>.</p>
+    <p class="dim">More, with the caveats, on <a href="physics.html">the physics page</a>, also available as a <a href="sovereign-clock-physics.pdf">PDF technical note</a> (<a href="physics.html#cite">how to cite</a>).</p>
+    <p class="dim"><b>License:</b> <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock/blob/main/LICENSE">MIT</a>. Use it, fork it, run it, improve it.</p>
   </div>
 </section>
 
 <footer>
-  Sovereign Time · powclock · <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock">source</a> · <a href="physics.html">physics</a><br>
+  Sovereign Clock · powclock · <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock">source</a> · <a href="physics.html">physics</a><br>
   Sponsored by Lucky Cat Terminal by Vericeive · built with Claude
 </footer>
 

@@ -1,0 +1,301 @@
+% The physics of a proof-of-work clock: technical note.
+% Build:  cd docs/paper && latexmk -pdf sovereign-clock-physics.tex
+% The PDF is published at https://sovereignclock.org/sovereign-clock-physics.pdf
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!50!black]{hyperref}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\newcommand{\ts}{\mathrm{ts}}
+\title{The Physics of a Proof-of-Work Clock\\[4pt]
+\large Technical note, version 1.0}
+\author{Sovereign Clock contributors\thanks{Vermont Secure Computing.
+Software: \url{https://github.com/Vermont-Secure-Computing/decentralized-clock}.
+Project site: \url{https://sovereignclock.org}. Written with Claude (Anthropic).
+Sponsored by Lucky Cat Terminal by Vericeive.}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+We describe \emph{powclock}, a clock that keeps time using only proof-of-work
+(PoW) blockchains: headers-only light clients on several chains record when
+each block header first arrives through peers the user chooses, and a Kalman
+filter combines the header timestamps into a time scale. PoW time is
+\emph{defined} as the weighted consensus of the chains, in the manner of
+ensemble time scales such as TAI and GPS time, so no external time reference
+is used. We give the observation model, a precision budget (about
+$0.2$--$0.5$\,s with current chains, limited by the local crystal; tens of
+milliseconds projected with fast chains), compare the result with crystals,
+NTP, GNSS and laboratory time scales, and discuss the clock's most important
+limitation: header timestamps derive from the clocks of a small number of
+mining pools. We tabulate attacks and defences, including a quarantine-and-rewind
+mechanism that removes a slowly drifting chain without residue.
+\end{abstract}
+
+\section{What is being measured}
+A PoW chain produces blocks as a Poisson process whose rate a difficulty
+controller holds near a target interval $T_c$. Each header carries a timestamp
+written by the miner who found it. Neither is a physical clock: the rate depends
+on hashrate, the timestamps on miners' computers. But both are secured by expended
+work, and there are many independent chains.
+
+The clock does not claim to measure UTC. It defines a time scale, \emph{PoW time},
+as the weighted consensus of the chains' timestamps. This is how ensemble time
+scales are built. International Atomic Time is computed as a weighted average of
+an ensemble that today numbers about 450 atomic clocks in about 85 laboratories,
+published monthly in BIPM Circular~T~\cite{bipm}. Since 1990 GPS time has been the
+\emph{implicit ensemble mean} of the clocks estimated in the GPS control segment's
+Kalman filter, Brown's ``composite clock''~\cite{brown,wright}. No individual
+clock's phase is observable there, yet the ensemble defines time. powclock is a
+modest member of that family, with chains in place of clocks.
+
+\section{Observation model}
+Let $x$ be the reading of the local free-running oscillator (the monotonic clock).
+For a block on stream $c$ arriving at local reading $x$, corrected by half the
+measured round-trip time to the peer that delivered it first,
+\begin{equation}
+  z \;=\; \ts - x \;=\; \theta(x) + \beta_c + \varepsilon,
+  \qquad \varepsilon \sim \mathcal{N}(0,\sigma_c^2),
+\end{equation}
+where $\theta$ is the offset of PoW time from the oscillator, $\beta_c$ the
+systematic bias of stream $c$, and $\sigma_c$ its timestamp noise. The filter state is
+\begin{equation}
+  \mathbf{s} = (\theta,\, b,\, \beta_1,\dots,\beta_M), \qquad \dot\theta = b,
+\end{equation}
+with $b$ the oscillator's fractional frequency error (a random walk) and each
+$\beta_c$ a slow random walk. A block measures only $\theta+\beta_c$, so the common
+mode of $\theta$ and the biases is unobservable, exactly as in the GPS composite
+clock. The time scale is fixed at output:
+\begin{equation}
+  t_{\mathrm{PoW}} \;=\; x + \theta + \frac{\sum_c w_c\,\beta_c}{\sum_c w_c},
+  \qquad c \in \text{healthy streams}.
+\end{equation}
+Two kinds of weight are deliberately separate. Precision weights $1/\sigma_c^2$
+express how much a block tells us. Definition weights $w_c$ express whose consensus
+PoW time \emph{is}. A stream's definition weight bounds how far it can move the time
+scale, so that is where economic security (the cost of faking a chain's timestamps)
+belongs.
+
+The biases absorb template age (miners stamp a block when the template is built,
+not when it is solved), typical propagation delay, and pool clock habits. In the
+first live runs Dogecoin consistently sat about 20--28\,s behind DigiByte. A bias
+common to all chains is invisible from inside and is part of the definition.
+
+\paragraph{Reference-free cross-check.} Ignoring timestamps, block counts alone
+estimate the oscillator frequency: over a window $W$ with $N$ blocks,
+$\hat y = W/(N T_c) - 1$. This trusts no one's clock, only each difficulty
+controller's long-run behaviour, but Poisson shot noise gives
+$\sigma_y \approx 1/\sqrt{N}$: about $10^{-2}$ per day for DigiByte and $10^{-3}$
+per day for a 10 block/s chain.
+
+\section{Precision}
+Stream $c$ contributes information at a rate $\lambda_c/\sigma_c^2$ (block rate over
+timestamp variance). Over a filter memory $\tau$, estimating offset and frequency
+together gives roughly
+\begin{equation}
+  \sigma_\theta \;\approx\; \frac{2}{\sqrt{\tau \sum_c \lambda_c/\sigma_c^2}}.
+\end{equation}
+Table~\ref{tab:info} uses timestamp noise estimated from the first live runs; the
+filter refines these online.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrrr}
+\toprule
+Stream & Blocks/day & $\sigma_{\ts}$ (est.) & Information/day (s$^{-2}$) \\
+\midrule
+DigiByte (5 algorithms) & 5\,760 & $\sim$8 s & $\sim$90 \\
+Monero & 720 & $\sim$13 s & $\sim$4 \\
+Zcash & 1\,150 & $\sim$20 s & $\sim$3 \\
+Dogecoin & 1\,440 & $\sim$28 s & $\sim$2 \\
+Litecoin & 576 & $\sim$20 s & $\sim$1.4 \\
+Bitcoin, Bitcoin Cash & 144 each & $\sim$90 s & $\sim$0.02 \\
+\midrule
+Ethereum Classic (planned) & $\sim$6\,600 & $\sim$1 s & $\sim$6\,600 \\
+Kaspa (planned) & 864\,000 & $\sim$1 s & $\sim$860\,000 \\
+\bottomrule
+\end{tabular}
+\caption{Information budget per stream.}
+\label{tab:info}
+\end{table}
+
+\noindent Statistically this gives about 1\,s after an hour and 0.2\,s after a day
+with current chains. In practice the floor is the local oscillator. A computer's
+quartz crystal is typically specified to tens of ppm and wanders with temperature
+at the $10^{-6}$ level over hours. A $10^{-6}$ drift accumulates 0.086\,s per day,
+so the optimal memory is hours to a day and the realistic floor is about
+$0.2$--$0.5$\,s, or tens of milliseconds once ETC and Kaspa are added. This is the
+Allan-deviation trade-off~\cite{allan}; the filter's process noise is set from the
+same oscillator statistics~\cite{vandierendonck}.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{p{4.6cm}p{3.4cm}p{6cm}}
+\toprule
+Source & Typical accuracy & Trust \\
+\midrule
+Free-running computer crystal & seconds/day drift & none (and it shows) \\
+PoW time, current chains & $\sim$0.2--0.5 s & hashpower-weighted miners; peers you choose \\
+PoW time with Kaspa/ETC & $\sim$10--50 ms (proj.) & same \\
+NTP over the internet & $\sim$1--50 ms & pool servers and the path (unauthenticated) \\
+GNSS receiver & $\sim$10--100 ns & satellite operator; spoofable \\
+Laboratory UTC(k) & ns and below & national metrology institutes \\
+\bottomrule
+\end{tabular}
+\caption{PoW time in context.}
+\end{table}
+
+\noindent PoW time is not a precision source, and it is a poor frequency standard,
+worse than a good crystal over short times. What it offers is a bounded,
+non-accumulating phase (time of day) whose provenance is distributed and costly
+to fake.
+
+\section{Where miners get their time}
+Header timestamps come from whoever builds block templates, and template
+construction is concentrated. On Bitcoin, four pools held more than 70\% of hashrate
+in a June 2026 snapshot (Nakamoto coefficient 3), and under Stratum~V1, which those
+pools still ran, the pool operator constructs every template~\cite{tftc}. Several
+nominally separate pools have been observed sending near-identical
+templates~\cite{b10c}. In May 2026 seven large pools representing about 75\% of
+hashrate joined the Stratum~V2 working group, whose job negotiation returns template
+construction to miners~\cite{coindesk}; production deployment lags far
+behind~\cite{tftc}.
+
+Pool servers almost certainly discipline their clocks by NTP or GNSS, so PoW time
+traces back, through a handful of operators, to the infrastructure it is meant to
+stand apart from. Three consequences follow:
+\begin{itemize}
+\item ``Decentralized'' here means distributed attestation, not independent
+physics. No single server is trusted, and corrupting PoW time means corrupting the
+clocks of many pools across chains and algorithms, or out-mining them. The
+attestations are not independent of global timing infrastructure.
+\item Chain diversity matters more than block count: different chains have different
+pool ecosystems.
+\item An attack on pool time is an attack on PoW time. NTP is attackable on- and
+off-path~\cite{malhotra}; a campaign shifting many pools' clocks together appears
+as a common-mode bias this clock cannot detect.
+\end{itemize}
+
+\paragraph{An observed case.} In a live run the DigiByte Skein stream showed header
+timestamps a median of $+151$\,s \emph{ahead} of arrival, with an interquartile range
+of 268\,s, while DigiByte's other algorithms sat at $-5$ to $-8$\,s. This suggests the
+dominant Skein miner systematically sets future timestamps. One plausible motive is
+that under per-algorithm difficulty adjustment, forward-dated timestamps make blocks
+appear slower and lower that algorithm's difficulty. Streams like this are why biases,
+robust gating and quarantine are necessary.
+
+\section{Consensus bounds on timestamps}
+A Bitcoin block's timestamp must exceed the median of the previous 11 blocks and may
+not be more than 2 hours ahead of the validating node's clock~\cite{wiki}; since
+Bitcoin Core v27 that upper bound uses the node's own system time rather than a
+median of peers' clocks~\cite{review}. Monero uses a 60-block median and the same
+2-hour limit (\texttt{BLOCKCHAIN\_TIMESTAMP\_CHECK\_WINDOW},
+\texttt{CRYPTONOTE\_BLOCK\_FUTURE\_TIME\_LIMIT} in monerod). These rules bound
+timestamps to hours, not seconds; honesty within the window rests on convention and
+on miners' clocks being synchronized anyway.
+
+Timestamps also feed difficulty. The timewarp attack lets majority hashrate lower
+Bitcoin's difficulty and raise the block rate by exploiting non-overlapping
+adjustment periods~\cite{optech}; BIP~54 (Consensus Cleanup) bounds the first
+timestamp of each period against the previous block, with a two-hour
+grace~\cite{bip54}. For a clock the lesson is that majority hashrate can drag a
+chain's timestamps within consensus bounds; per-chain biases, definition weights and
+quarantine confine that to the chain's share.
+
+\section{Attacks and defences}
+\begin{table}[h]
+\centering\small
+\begin{tabular}{p{3.6cm}p{3.6cm}p{7.4cm}}
+\toprule
+Attack & Effect & Defence \\
+\midrule
+Eclipse~\cite{heilman} & delay or withhold one chain & pinned user-chosen peers; random discovered peers, one per network group, rotated; earliest arrival; delays only slow the clock \\
+Delay ramp & drags a chain's apparent bias & innovation gating; quarantine after 3 rejections; rewind to a checkpoint before drift onset and replay without the chain \\
+Gate widening & slip drift past the gate & learned noise may fall freely, rise only to $2\times$ prior \\
+Miner timestamp skew & outliers on a stream & gating; persistent skew becomes a known bias \\
+Majority on a cheap chain & steer that chain within consensus bounds & definition weights cap influence; quarantine \\
+Address poisoning & attacker peers in extra slots & discovered peers only add to pinned ones; group diversity; cooldowns; fixed policy \\
+Pool clock attack~\cite{malhotra} & common-mode bias & none from inside; diversity raises cost \\
+Local compromise & anything & out of scope \\
+\bottomrule
+\end{tabular}
+\caption{Attacks and defences.}
+\end{table}
+
+\noindent The delay asymmetry is central: a network attacker can hold a header back
+but cannot deliver it before it exists, so every network-level attack biases the
+clock slow, and the earliest-arrival rule rewards more and more diverse peers. Block
+propagation takes seconds and varies by node~\cite{decker,fechner}, so arrival
+times enter with their own noise and each first hop is corrected by half its
+round-trip time.
+
+\paragraph{Quarantine and rewind.} When a stream fails the innovation gate three times
+in a row it is quarantined. The filter then rewinds to the last checkpoint before the
+stream's drift onset (the last sign change of its smoothed normalized innovation, less
+a margin) and replays all logged observations without that stream. In simulation over
+20 random realizations of a slow delay ramp on one of four chains, the attacked chain
+was quarantined every time, no honest chain was ever quarantined, and final offset
+and frequency errors were consistent with the filter's own uncertainties.
+
+\section{Relation to network time protocols}
+NTP is precise but unauthenticated in most deployments, and its attacks are well
+documented~\cite{malhotra}. NTS authenticates but still trusts the server. Roughtime
+adds signed responses and proofs of misbehaviour, in an IETF draft currently
+designated experimental~\cite{roughtime}. powclock trusts no server; its output is an
+estimate with an error bar computed locally from public, work-secured data. A natural
+next step is to serve NTP on localhost with honest root dispersion so the operating
+system can follow PoW time.
+
+\section{Limitations}
+\begin{itemize}
+\item Proof of work on received headers is not yet verified; earliest arrival and
+cross-chain checks limit fabricated headers, and verification is planned.
+\item The shared bias of all chains relative to UTC is unknown by design; it is
+probably a few seconds (template age).
+\item Timestamp noise priors are rough until learned; the RMS normalized innovation
+(about 1 when calibrated) is the running check. Heavy-tailed streams (such as the
+Skein case) may require a Student-$t$ noise model.
+\item Definition weights encode a judgment (equal per chain by default); economic
+weighting needs prices, and a live price feed would reintroduce a trusted party.
+\end{itemize}
+
+\begin{thebibliography}{99}\small
+\bibitem{bipm} BIPM, ``Technical updates to Circular T'' (about 85 laboratories,
+about 450 clocks), 2024. \url{https://www.bipm.org/en/-/2024-02-23-circulart-updates}
+\bibitem{brown} K.~Brown, ``The theory of the GPS composite clock,'' Proc.\ ION GPS-91, 1991.
+\bibitem{wright} J.~R.~Wright, ``GPS composite clock analysis,'' Int.\ J.\ Navigation and Observation, 2008.
+\bibitem{allan} D.~W.~Allan, ``Statistics of atomic frequency standards,'' Proc.\ IEEE 54(2), 1966.
+\bibitem{vandierendonck} A.~J.~Van~Dierendonck, J.~B.~McGraw, R.~G.~Brown,
+``Relationship between Allan variances and Kalman filter parameters,'' PTTI, 1984.
+\bibitem{tftc} ``Four pools control Bitcoin hashrate,'' TFTC, 2026.
+\url{https://www.tftc.io/four-pools-control-bitcoin-hashrate-nakamoto-coefficient}
+\bibitem{b10c} 0xB10C, ``Bitcoin mining centralization in 2025.''
+\url{https://b10c.me/blog/015-bitcoin-mining-centralization/}
+\bibitem{coindesk} CoinDesk, ``Bitcoin mining pools with 75\% of BTC hashrate join open
+standard for block construction,'' May 2026.
+\bibitem{malhotra} A.~Malhotra, I.~E.~Cohen, E.~Brakke, S.~Goldberg, ``Attacking the
+Network Time Protocol,'' NDSS, 2016. \url{https://eprint.iacr.org/2015/1020}
+\bibitem{wiki} Bitcoin Wiki, ``Block timestamp.'' \url{https://en.bitcoin.it/wiki/Block_timestamp}
+\bibitem{review} Bitcoin Core PR Review Club \#28956. \url{https://bitcoincore.reviews/28956}
+\bibitem{optech} Bitcoin Optech, ``Time warp.'' \url{https://bitcoinops.org/en/topics/time-warp/}
+\bibitem{bip54} A.~Poinsot, M.~Corallo, ``BIP 54: Consensus Cleanup,'' 2025.
+\bibitem{heilman} E.~Heilman, A.~Kendler, A.~Zohar, S.~Goldberg, ``Eclipse attacks on
+Bitcoin's peer-to-peer network,'' USENIX Security, 2015. \url{https://eprint.iacr.org/2015/263}
+\bibitem{decker} C.~Decker, R.~Wattenhofer, ``Information propagation in the Bitcoin
+network,'' IEEE P2P, 2013.
+\bibitem{fechner} J.~Fechner, B.~Chandrasekaran, ``Calibrating the performance and
+security of blockchains via information propagation delays,'' ACM SAC, 2022.
+\bibitem{roughtime} W.~Ladd, M.~Dansarie, ``Roughtime,'' draft-ietf-ntp-roughtime.
+\url{https://datatracker.ietf.org/doc/draft-ietf-ntp-roughtime/}
+\end{thebibliography}
+\end{document}

@@ -35,7 +35,7 @@ var Presets = map[string]Spec{
 	"zcash": {
 		Name: "zcash", Protocol: "btcwire", Group: "equihash",
 		TargetInterval: 75 * time.Second, RateSysSigma: 0.005, TimestampSigma: 20,
-		Params: map[string]any{"magic": int64(0x6427e924), "port": int64(8233), "protocol_version": int64(170120), "header_format": "zcash", "dns_seeds": []any{"dnsseed.z.cash", "dnsseed.str4d.xyz", "mainnet.seeder.zfnd.org", "mainnet.is.yolo.money"}, "suspect_user_agents": []any{"MagicBean:7.2.0"}}, // protocol_version accepted by live peers
+		Params: map[string]any{"magic": int64(0x6427e924), "port": int64(8233), "protocol_version": int64(170180), "header_format": "zcash", "dns_seeds": []any{"dnsseed.z.cash", "dnsseed.str4d.xyz", "mainnet.seeder.zfnd.org", "mainnet.is.yolo.money"}, "suspect_user_agents": []any{"MagicBean:7.2.0"}}, // NU6.1+ peers drop anything below 170140 (ZIP 255); Zebra knows up to 170180
 	},
 	"monero": {
 		Name: "monero", Protocol: "levin", Group: "randomx",

@@ -1,6 +1,7 @@
 # decentralized-clock
 
-**Sovereign Time:** run your own decentralized, permissionless time server. Project site: [`docs/index.html`](docs/index.html) (GitHub Pages) · technical note: [The physics of a proof-of-work clock](docs/physics.html).
+**Sovereign Clock:** run your own decentralized, permissionless time server.
+Site: **https://sovereignclock.org** · Technical note: [The Physics of a Proof-of-Work Clock](https://sovereignclock.org/physics.html) ([PDF](https://sovereignclock.org/sovereign-clock-physics.pdf)) · License: [MIT](LICENSE) · Cite: [CITATION.cff](CITATION.cff)
 
 A clock that keeps time using nothing but proof-of-work networks.
 

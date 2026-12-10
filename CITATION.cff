@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software or the technical note, please cite them as below."
+title: "powclock: a clock kept by proof-of-work (Sovereign Clock)"
+authors:
+  - name: "Sovereign Clock contributors"
+    affiliation: "Vermont Secure Computing"
+version: "0.3.0"
+date-released: 2026-12-10
+license: MIT
+repository-code: "https://github.com/Vermont-Secure-Computing/decentralized-clock"
+url: "https://sovereignclock.org"
+preferred-citation:
+  type: report
+  title: "The Physics of a Proof-of-Work Clock"
+  authors:
+    - name: "Sovereign Clock contributors"
+  institution:
+    name: "Vermont Secure Computing"
+  year: 2026
+  month: 12
+  notes: "Technical note, version 1.0"
+  url: "https://sovereignclock.org/sovereign-clock-physics.pdf"

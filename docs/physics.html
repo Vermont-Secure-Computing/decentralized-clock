@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The physics of a proof-of-work clock · Sovereign Time</title>
+<title>The physics of a proof-of-work clock · Sovereign Clock</title>
 <meta name="description" content="How powclock turns proof-of-work block headers into a time scale: the ensemble definition, the Kalman filter, precision limits, comparison with crystals and atomic clocks, attacks, and the uncomfortable reliance of miners on centralized time.">
 <link rel="stylesheet" href="assets/site.css">
 <script>
@@ -13,7 +13,7 @@
 </head>
 <body>
 <nav>
-  <a class="brand" href="./">Sovereign Time <span>· powclock</span></a>
+  <a class="brand" href="./">Sovereign Clock <span>· powclock</span></a>
   <div class="links">
     <a href="./#how">How it works</a>
     <a href="./#networks">Networks</a>
@@ -28,6 +28,7 @@
   <div class="kicker">Technical note</div>
   <h1 style="font-size:clamp(36px,5.5vw,56px)">The physics of a proof-of-work clock</h1>
   <p class="lede">What exactly this clock measures, how precisely, what it can't know, and how it can be attacked.</p>
+  <div class="cta"><a class="btn primary" href="sovereign-clock-physics.pdf">Download PDF</a><a class="btn" href="#cite">How to cite</a></div>
 </header>
 
 <h2>1. What is being measured</h2>
@@ -123,6 +124,25 @@
   <li>The definition weights encode a judgment (equal per chain by default). Economic weighting needs prices, and a live price feed would reintroduce a trusted party.</li>
 </ul>
 
+<h2 id="cite">How to cite</h2>
+<p>The technical note is available as a PDF: <a href="sovereign-clock-physics.pdf"><b>The Physics of a Proof-of-Work Clock</b> (PDF, 6 pages)</a>. The repository also carries a <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock/blob/main/CITATION.cff"><code>CITATION.cff</code></a>, which GitHub turns into a "Cite this repository" button.</p>
+<p class="dim">Text citation:</p>
+<pre>Sovereign Clock contributors (2026). The Physics of a Proof-of-Work Clock.
+Technical note v1.0, Vermont Secure Computing.
+https://sovereignclock.org/sovereign-clock-physics.pdf</pre>
+<p class="dim">BibTeX:</p>
+<pre>@techreport{sovereignclock2026physics,
+  title       = {The Physics of a Proof-of-Work Clock},
+  author      = {{Sovereign Clock contributors}},
+  institution = {Vermont Secure Computing},
+  type        = {Technical note},
+  number      = {v1.0},
+  year        = {2026},
+  month       = dec,
+  url         = {https://sovereignclock.org/sovereign-clock-physics.pdf},
+  note        = {Software: https://github.com/Vermont-Secure-Computing/decentralized-clock}
+}</pre>
+
 <h2>References</h2>
 <ol class="refs">
   <li id="r1"><span class="t">BIPM, technical updates to Circular T</span> (about 85 laboratories, about 450 clocks). <a href="https://www.bipm.org/en/-/2024-02-23-circulart-updates">bipm.org</a>; see also <a href="https://www.bipm.org/en/-/2021-12-21-record-tai">record participation of frequency standards in TAI</a>.</li>
@@ -146,7 +166,7 @@
 </article>
 
 <footer>
-  Sovereign Time · powclock · <a href="./">home</a> · <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock">source</a><br>
+  Sovereign Clock · powclock · <a href="./">home</a> · <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock">source</a><br>
   Sponsored by Lucky Cat Terminal by Vericeive · built with Claude
 </footer>
 </body>
