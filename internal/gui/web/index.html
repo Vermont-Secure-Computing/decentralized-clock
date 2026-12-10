@@ -91,6 +91,12 @@ let seedOnly = false;
 let lastState = null;
 
 const pad = (n, w = 2) => String(n).padStart(w, "0");
+// PoW hashes start with many zeros (that is the work); show the count and the tail.
+function shortHash(h) {
+  const m = h.match(/^0+/);
+  const z = m ? m[0].length : 0;
+  return z >= 4 ? `0×${z} …${h.slice(-10)}` : h.slice(0, 16) + "…";
+}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const num = (v, d = 1, sign = true) => v == null ? "–" : (sign && v > 0 ? "+" : "") + v.toFixed(d);
 function ago(t) {
@@ -190,7 +196,7 @@ function update(s) {
   $("blocks").innerHTML = (s.blocks || []).map(b => {
     const agoS = s.local_time - b.arrival_local;
     return `<tr><td class="dim">${agoS < 60 ? agoS.toFixed(0) + " s" : (agoS / 60).toFixed(0) + " m"} ago</td>
-      <td>${esc(b.stream)}</td><td class="mono">${esc(b.hash.slice(0, 16))}…</td>
+      <td>${esc(b.stream)}</td><td class="mono" title="${esc(b.hash)}">${esc(shortHash(b.hash))}</td>
       <td class="n">${num(b.header_timestamp - b.arrival_local, 1)} s</td>
       <td class="mono dim">${esc(b.first_peer)}</td></tr>`;
   }).join("");

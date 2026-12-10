@@ -93,7 +93,10 @@ func (c *client) peerLoop(ctx context.Context, addr string, out chan<- chain.Ann
 		if ctx.Err() != nil {
 			return
 		}
-		if time.Since(start) > 10*time.Minute {
+		if time.Since(start) > time.Minute {
+			// A session that got going and was then dropped (busy public
+			// nodes evict idle inbound peers) is not a failing peer:
+			// reconnect quickly instead of backing off.
 			backoff = 5 * time.Second
 		}
 		log.Printf("[%s] %s: %v (retry in %s)", c.spec.Name, addr, err, backoff)

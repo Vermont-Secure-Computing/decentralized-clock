@@ -84,3 +84,41 @@ func TestSeedOnlyThenLive(t *testing.T) {
 		t.Fatalf("live correction %.2f (seedOnly=%v), want %.1f", r.Correction, r.SeedOnly, off)
 	}
 }
+
+// A stream with a single block still contributes an offset (via the
+// shared slope), and one wild timestamp doesn't drag a fitted stream.
+func TestSingleBlockAndOutlier(t *testing.T) {
+	streams := []chain.Stream{
+		{Name: "fast", TargetInterval: 15 * time.Second, RateSysSigma: 0.01, TimestampSigma: 5},
+		{Name: "slow", TargetInterval: 600 * time.Second, RateSysSigma: 0.02, TimestampSigma: 90},
+	}
+	e := New(DefaultConfig(3600), streams)
+	const off = -485.0 // local clock 485 s fast
+	rng := rand.New(rand.NewSource(5))
+	k := 0
+	for tt := 0.0; tt < 3600; tt += rng.ExpFloat64() * 15 {
+		ts := tt + rng.NormFloat64()*5
+		if k == 20 {
+			ts += 250 // one miner with a skewed clock
+		}
+		k++
+		e.Add("fast", tt-off+0.3, ts)
+	}
+	e.Add("slow", 1800-off+0.3, 1800+10)
+	r := e.Estimate(3600 - off)
+	var slow, fast StreamResult
+	for _, s := range r.Streams {
+		switch s.Name {
+		case "slow":
+			slow = s
+		case "fast":
+			fast = s
+		}
+	}
+	if math.IsNaN(slow.Correction) || math.Abs(slow.Correction-off) > 3*slow.CorrSigma {
+		t.Fatalf("single-block stream: %+v", slow)
+	}
+	if math.Abs(fast.Correction-off) > 2 {
+		t.Fatalf("outlier dragged fast stream: %+v", fast)
+	}
+}

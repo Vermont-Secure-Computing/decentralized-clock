@@ -32,10 +32,11 @@ type Config struct {
 	TimeFloor float64 // systematic floor on per-stream time error [s] (peer latency)
 	MinBlocks int     // minimum blocks in window for a stream to count
 	Start     float64 // local reading when observation began (partial first window)
+	FreqPrior float64 // assumed frequency error bound before any stream can measure it
 }
 
 func DefaultConfig(window float64) Config {
-	return Config{Window: window, RejectK: 5, TimeFloor: 0.5, MinBlocks: 5}
+	return Config{Window: window, RejectK: 5, TimeFloor: 0.5, MinBlocks: 5, FreqPrior: 1e-4}
 }
 
 type Estimator struct {
@@ -126,12 +127,20 @@ func (e *Estimator) Estimate(now float64) Result {
 		W, x0 = 1e-9, now
 	}
 	res := Result{Now: now}
-	var rateV, stampV, corrV []est
+	var rateV, corrV []est
 	names := make([]string, 0, len(e.series))
 	for k := range e.series {
 		names = append(names, k)
 	}
 	sort.Strings(names)
+	// Pass 1: per-stream rate estimate and robust timestamp fit (own slope).
+	type perStream struct {
+		win    []obs // inliers used for the offset
+		s2     float64
+		fitted bool
+	}
+	ps := make([]perStream, 0, len(names))
+	var slopeV []est // slope b of u = a + b x, one per fitted stream
 	for _, name := range names {
 		s := e.series[name]
 		// prune anything older than 2 windows
@@ -140,6 +149,7 @@ func (e *Estimator) Estimate(now float64) Result {
 		i := sort.Search(len(s.obs), func(i int) bool { return s.obs[i].x >= x0 })
 		win := s.obs[i:]
 		sr := StreamResult{Name: name, Blocks: len(win), RateY: math.NaN(), StampY: math.NaN(), Correction: math.NaN()}
+		p := perStream{win: win}
 		if len(win) >= e.cfg.MinBlocks {
 			T := s.stream.TargetInterval.Seconds()
 			n := float64(len(win))
@@ -148,16 +158,54 @@ func (e *Estimator) Estimate(now float64) Result {
 			sr.RateSigma = math.Sqrt(1/n + sys*sys)
 			rateV = append(rateV, est{sr.RateY, sr.RateSigma * sr.RateSigma, len(res.Streams)})
 
-			y, vy, c, vc, ok := fit(win, now)
-			if ok {
-				sr.StampY, sr.StampSigma = y, math.Sqrt(vy)
-				sr.Correction, sr.CorrSigma = c, math.Sqrt(vc)
+			if inl, b, vb, s2, ok := robustFit(win); ok {
+				sr.StampY, sr.StampSigma = 1/(1+b)-1, math.Sqrt(vb)
 				fl := e.cfg.TimeFloor / W
-				stampV = append(stampV, est{y, vy + fl*fl, len(res.Streams)})
-				corrV = append(corrV, est{c, vc + e.cfg.TimeFloor*e.cfg.TimeFloor, len(res.Streams)})
+				slopeV = append(slopeV, est{b, vb + fl*fl, len(res.Streams)})
+				p = perStream{win: inl, s2: s2, fitted: true}
 			}
 		}
+		if !p.fitted {
+			sig := s.stream.TimestampSigma
+			if sig <= 0 {
+				sig = 30
+			}
+			p.s2 = sig * sig
+		}
+		ps = append(ps, p)
 		res.Streams = append(res.Streams, sr)
+	}
+
+	// The frequency error belongs to the local oscillator, so all streams
+	// share one slope. Without enough data yet, assume |y| <~ FreqPrior.
+	bC, vbC := 0.0, e.cfg.FreqPrior*e.cfg.FreqPrior
+	if len(slopeV) > 0 {
+		var sb float64
+		bC, sb, _ = combine(slopeV, e.cfg.RejectK)
+		vbC = sb * sb
+	}
+	res.StampY, res.StampSigma = 1/(1+bC)-1, math.Sqrt(vbC)
+	if len(slopeV) == 0 {
+		res.StampY, res.StampSigma = math.NaN(), math.Inf(1)
+	}
+
+	// Pass 2: every stream with at least one block contributes an offset,
+	// using the shared slope. One Bitcoin block counts for little, but counts.
+	for k, p := range ps {
+		n := float64(len(p.win))
+		if n == 0 {
+			continue
+		}
+		var sx, su float64
+		for _, o := range p.win {
+			sx += o.x
+			su += o.u
+		}
+		xm, um := sx/n, su/n
+		c := um + bC*(now-xm)
+		vc := p.s2/n + (now-xm)*(now-xm)*vbC
+		res.Streams[k].Correction, res.Streams[k].CorrSigma = c, math.Sqrt(vc)
+		corrV = append(corrV, est{c, vc + e.cfg.TimeFloor*e.cfg.TimeFloor, k})
 	}
 	liveTime := len(corrV)
 	seedNames := make([]string, 0, len(e.seeds))
@@ -176,7 +224,6 @@ func (e *Estimator) Estimate(now float64) Result {
 	res.SeedOnly = liveTime == 0 && len(corrV) > 0
 	var rej []int
 	res.RateY, res.RateSigma, _ = combine(rateV, e.cfg.RejectK)
-	res.StampY, res.StampSigma, _ = combine(stampV, e.cfg.RejectK)
 	res.Correction, res.CorrSigma, rej = combine(corrV, e.cfg.RejectK)
 	for _, i := range rej {
 		res.Streams[i].Rejected = true
@@ -184,39 +231,59 @@ func (e *Estimator) Estimate(now float64) Result {
 	return res
 }
 
-// fit regresses u = a + b x; true time ~= x + a + b x.
-func fit(win []obs, now float64) (y, vy, corr, vcorr float64, ok bool) {
-	n := float64(len(win))
-	if n < 5 {
-		return
+// robustFit regresses u = a + b x, then drops points more than 4 robust
+// sigmas (MAD-based) from the line and refits, so one miner with a badly
+// set clock cannot drag a stream. Returns the inliers, slope, its variance
+// and the residual variance.
+func robustFit(win []obs) (inl []obs, b, vb, s2 float64, ok bool) {
+	inl = win
+	for iter := 0; iter < 3; iter++ {
+		n := float64(len(inl))
+		if n < 5 {
+			return nil, 0, 0, 0, false
+		}
+		var sx, su float64
+		for _, o := range inl {
+			sx += o.x
+			su += o.u
+		}
+		xm, um := sx/n, su/n
+		var sxx, sxu float64
+		for _, o := range inl {
+			dx := o.x - xm
+			sxx += dx * dx
+			sxu += dx * (o.u - um)
+		}
+		if sxx <= 0 {
+			return nil, 0, 0, 0, false
+		}
+		b = sxu / sxx
+		res := make([]float64, len(inl))
+		var rss float64
+		for i, o := range inl {
+			res[i] = o.u - um - b*(o.x-xm)
+			rss += res[i] * res[i]
+		}
+		s2 = rss / (n - 2)
+		vb = s2 / sxx
+		abs := make([]float64, len(res))
+		for i, r := range res {
+			abs[i] = math.Abs(r)
+		}
+		sort.Float64s(abs)
+		scale := math.Max(1.4826*abs[len(abs)/2], 0.5) // timestamps are whole seconds
+		var keep []obs
+		for i, o := range inl {
+			if math.Abs(res[i]) <= 4*scale {
+				keep = append(keep, o)
+			}
+		}
+		if len(keep) == len(inl) {
+			return inl, b, vb, s2, true
+		}
+		inl = keep
 	}
-	var sx, su float64
-	for _, o := range win {
-		sx += o.x
-		su += o.u
-	}
-	xm, um := sx/n, su/n
-	var sxx, sxu float64
-	for _, o := range win {
-		dx := o.x - xm
-		sxx += dx * dx
-		sxu += dx * (o.u - um)
-	}
-	if sxx <= 0 {
-		return
-	}
-	b := sxu / sxx
-	var rss float64
-	for _, o := range win {
-		r := o.u - um - b*(o.x-xm)
-		rss += r * r
-	}
-	s2 := rss / (n - 2)
-	y = 1/(1+b) - 1
-	vy = s2 / sxx
-	corr = um + b*(now-xm)
-	vcorr = s2 * (1/n + (now-xm)*(now-xm)/sxx)
-	return y, vy, corr, vcorr, true
+	return inl, b, vb, s2, len(inl) >= 5
 }
 
 type est struct {
