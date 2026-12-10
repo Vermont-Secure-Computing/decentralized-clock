@@ -17,13 +17,47 @@ type Peer struct {
 	Info      string    `json:"info"`     // e.g. user agent / protocol version
 	Height    int64     `json:"height"`   // height reported at handshake
 	LastErr   string    `json:"last_error"`
-	RTT       float64   `json:"rtt"` // smoothed round-trip time [s], 0 if unknown
+	RTT       float64   `json:"rtt"`    // smoothed round-trip time [s], 0 if unknown
+	Source    string    `json:"source"` // "pinned" (from config) or "discovered" (gossip)
 }
 
 var (
 	mu    sync.Mutex
 	peers = map[string]*Peer{}
+	books = map[string]int{}
 )
+
+// SetSource labels a peer as pinned or discovered.
+func SetSource(chain, addr, source string) {
+	mu.Lock()
+	defer mu.Unlock()
+	get(chain, addr).Source = source
+}
+
+// Remove drops a peer from the display (rotated out or cooled down).
+func Remove(chain, addr string) {
+	mu.Lock()
+	defer mu.Unlock()
+	delete(peers, chain+"|"+addr)
+}
+
+// SetBookSize records how many addresses a chain's address book holds.
+func SetBookSize(chain string, n int) {
+	mu.Lock()
+	defer mu.Unlock()
+	books[chain] = n
+}
+
+// BookSizes returns a copy of the address-book sizes.
+func BookSizes() map[string]int {
+	mu.Lock()
+	defer mu.Unlock()
+	out := map[string]int{}
+	for k, v := range books {
+		out[k] = v
+	}
+	return out
+}
 
 func get(chain, addr string) *Peer {
 	k := chain + "|" + addr

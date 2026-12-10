@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"strconv"
 	"time"
 
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/chain"
+	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/peers"
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/status"
 )
 
@@ -75,43 +77,14 @@ func newClient(spec chain.Spec, now func() float64) (chain.Client, error) {
 	return &client{spec: spec, p: p, now: now}, nil
 }
 
+// Run hands connection management to the peer manager (pinned peers,
+// discovered peers, rotation); Session below is one connection.
 func (c *client) Run(ctx context.Context, out chan<- chain.Announcement) {
-	for _, peer := range c.spec.Peers {
-		go c.peerLoop(ctx, c.addr(peer), out)
-	}
-	<-ctx.Done()
+	peers.Run(ctx, c.spec, c, out)
 }
 
-// peerLoop keeps one peer connected, reconnecting with backoff.
-func (c *client) peerLoop(ctx context.Context, addr string, out chan<- chain.Announcement) {
-	status.Register(c.spec.Name, addr)
-	backoff := 5 * time.Second
-	for ctx.Err() == nil {
-		start := time.Now()
-		err := c.session(ctx, addr, out)
-		status.Disconnected(c.spec.Name, addr, err)
-		if ctx.Err() != nil {
-			return
-		}
-		if time.Since(start) > time.Minute {
-			// A session that got going and was then dropped (busy public
-			// nodes evict idle inbound peers) is not a failing peer:
-			// reconnect quickly instead of backing off.
-			backoff = 5 * time.Second
-		}
-		log.Printf("[%s] %s: %v (retry in %s)", c.spec.Name, addr, err, backoff)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(backoff):
-		}
-		if backoff *= 2; backoff > c.p.maxDelay {
-			backoff = c.p.maxDelay
-		}
-	}
-}
-
-func (c *client) session(ctx context.Context, addr string, out chan<- chain.Announcement) error {
+// Session runs one connection: handshake, catch-up, then listen.
+func (c *client) Session(ctx context.Context, addr string, out chan<- chain.Announcement, learn func([]string), connected func()) error {
 	d := net.Dialer{Timeout: 15 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -154,6 +127,10 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 		}
 	}
 	send("sendheaders", nil) // ask for header announcements; harmless if unsupported
+	connected()
+	// Ask once for peer addresses, to keep an address book of other nodes
+	// (used only for the extra, rotating slots; see internal/peers).
+	send("getaddr", nil)
 
 	// Catch up from the last known tip (state file) to learn the current tip,
 	// which seeds the clock at boot. Without a stored tip we just wait for
@@ -196,6 +173,10 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 		switch cmd {
 		case "ping":
 			send("pong", payload)
+		case "addr":
+			if a := parseAddr(payload); len(a) > 0 {
+				learn(a)
+			}
 		case "pong":
 			if len(payload) == 8 && bytes.Equal(payload, pingNonce[:]) && !pingSent.IsZero() {
 				rtt = status.SetRTT(c.spec.Name, addr, time.Since(pingSent).Seconds())
@@ -291,6 +272,28 @@ func getHeadersPayload(version uint32, stop [32]byte) []byte {
 	putVarint(&b, 0) // empty locator
 	b.Write(stop[:])
 	return b.Bytes()
+}
+
+// parseAddr reads a legacy "addr" message: up to 1000 entries of
+// time(4) services(8) ip(16, IPv4-mapped for v4) port(2, big-endian).
+func parseAddr(p []byte) []string {
+	r := &reader{b: p}
+	n := r.varint()
+	if n > 1000 {
+		return nil
+	}
+	var out []string
+	for i := uint64(0); i < n && r.err == nil; i++ {
+		r.take(4 + 8)
+		ip := r.take(16)
+		pb := r.take(2)
+		if r.err != nil {
+			break
+		}
+		port := int(pb[0])<<8 | int(pb[1])
+		out = append(out, net.JoinHostPort(net.IP(ip).String(), strconv.Itoa(port)))
+	}
+	return out
 }
 
 // parseHash turns a display-hex hash into internal byte order.

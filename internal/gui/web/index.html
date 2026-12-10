@@ -22,6 +22,8 @@
   #clock.acquiring { color: var(--dim); }
   #clock.seeded { color: #7fb2e0; }
   .tag.seed { background: #1d2c3a; color: #7fb2e0; }
+  .tag.pin { background: #26301f; color: var(--ok); }
+  .tag.disc { background: #22262c; color: var(--dim); }
   #date { font-family: var(--mono); color: var(--dim); font-size: 15px; }
   .facts { display: flex; justify-content: center; gap: 44px; flex-wrap: wrap; margin-top: 26px; }
   .fact .v { font-family: var(--mono); font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -73,7 +75,7 @@
     <tbody id="streams"></tbody></table>
   </section>
   <section>
-    <h2>Peers</h2>
+    <h2>Peers <span id="books" class="dim" style="text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
     <table><thead><tr><th>peer</th><th>chain</th><th class="n">height</th><th class="n">rtt ms</th><th class="n">first</th><th class="n">lag s</th><th class="n">last msg</th></tr></thead>
     <tbody id="peers"></tbody></table>
   </section>
@@ -187,12 +189,15 @@ function update(s) {
     <td>${r.rejected ? '<span class="tag">quarantined</span>' : ""}${r.seed ? '<span class="tag seed">tip seed</span>' : ""}${r.gated ? ' <span class="dim">' + r.gated + " gated</span>" : ""}</td></tr>`).join("");
 
   $("peers").innerHTML = (s.peers || []).map(p => `<tr title="${esc(p.info || p.last_error || "")}">
-    <td class="mono"><span class="dot ${p.connected ? "on" : ""}"></span>${esc(p.addr)}</td>
+    <td class="mono"><span class="dot ${p.connected ? "on" : ""}"></span>${esc(p.addr)} ${p.source === "pinned" ? '<span class="tag pin">pinned</span>' : p.source === "discovered" ? '<span class="tag disc">discovered</span>' : ""}</td>
     <td>${esc(p.chain)}</td><td class="n">${p.height || "–"}</td><td class="n">${p.rtt ? (p.rtt * 1000).toFixed(0) : "–"}</td>
     <td class="n">${p.announced ? Math.round(100 * p.first / p.announced) + "%" : "–"}</td>
     <td class="n">${p.mean_lag == null || !p.announced ? "–" : p.mean_lag.toFixed(2)}</td>
     <td class="n">${p.connected ? ago(Date.parse(p.last_msg) / 1000) : '<span class="dim">' + esc((p.last_error || "down").slice(0, 28)) + "</span>"}</td></tr>`).join("");
 
+  const books = s.address_books || {};
+  const total = Object.values(books).reduce((a, b) => a + b, 0);
+  $("books").textContent = total ? `· ${total} known addresses in address books` : "";
   // arrival_local is on the local clock; show "ago" relative to the local reading.
   $("blocks").innerHTML = (s.blocks || []).map(b => {
     const agoS = s.local_time - b.arrival_local;

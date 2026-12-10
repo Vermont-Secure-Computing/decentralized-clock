@@ -178,3 +178,20 @@ func TestCatchUpSeed(t *testing.T) {
 		t.Fatalf("locator %s", HashString(loc))
 	}
 }
+
+func TestParseAddr(t *testing.T) {
+	p := []byte{2}
+	entry := func(ip []byte, port int) []byte {
+		b := make([]byte, 12)
+		b = append(b, ip...)
+		return append(b, byte(port>>8), byte(port))
+	}
+	v4 := append(make([]byte, 10), 0xff, 0xff, 8, 8, 4, 4)
+	v6 := []byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}
+	p = append(p, entry(v4, 8333)...)
+	p = append(p, entry(v6, 18333)...)
+	got := parseAddr(p)
+	if len(got) != 2 || got[0] != "8.8.4.4:8333" || got[1] != "[2001:db8::1]:18333" {
+		t.Fatalf("%v", got)
+	}
+}

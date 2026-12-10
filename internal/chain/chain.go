@@ -63,10 +63,19 @@ type Spec struct {
 	Weight         float64       // definition weight of this chain in PoW time (default 1); split across substreams
 	TimestampSigma float64       // rough header-timestamp noise [s], for documentation/defaults
 	Peers          []string
+	PeerPolicy     PeerPolicy
 	ResumeHash     string // last known tip hash from the state file ("" if none)
 	ResumeTime     int64  // its header timestamp, unix seconds
 	Substreams     []Substream
 	Params         map[string]any // protocol-specific
+}
+
+// PeerPolicy governs connections beyond the user's pinned peers.
+type PeerPolicy struct {
+	Mode          string        // "rotate": add discovered peers in extra slots; "fixed": pinned only
+	Extra         int           // discovered-peer slots
+	RotateEvery   time.Duration // swap the longest-connected discovered peer this often
+	EvictCooldown time.Duration // rest a peer this long after it drops us
 }
 
 // Client connects to a chain's peers and reports announcements until ctx ends.

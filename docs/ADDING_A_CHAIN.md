@@ -37,13 +37,14 @@ btcwire.RegisterHeaderFormat("newlayout", parseNewLayout)
 ## 3. A new protocol: one package plus one import
 
 1. Create `internal/protocol/<name>/`.
-2. Implement `chain.Client`:
+2. Implement one connection, and let the peer manager handle the rest. Implement `peers.Dialer`:
 
    ```go
-   Run(ctx context.Context, out chan<- chain.Announcement)
+   Session(ctx, addr string, out chan<- chain.Announcement, learn func([]string), connected func()) error
+   Addr(peer string) string   // add the default port
    ```
 
-   Connect to every peer in `spec.Peers`, stamp each message with `now()` the moment it arrives, and send an `Announcement` for every block you hear about. Send one with `Header` set once you have the header. Reconnect with backoff, and return when `ctx` ends.
+   In `Session`, handshake, call `connected()`, pass any peer addresses the node shares to `learn`, stamp each message with `now()` the moment it arrives, and send an `Announcement` for every block. Send one with `Header` set once you have the header. Return when the connection ends or `ctx` is done. Then implement `chain.Client` as `Run(ctx, out) { peers.Run(ctx, spec, c, out) }`. Pinned and discovered peers, reconnects, cooldowns and rotation come for free.
 3. Register a factory in `init()`:
 
    ```go

@@ -9,7 +9,8 @@ import (
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/chain"
 )
 
-func (c *client) addr(peer string) string {
+// Addr normalizes host[:port] with the chain's default port.
+func (c *client) Addr(peer string) string {
 	if _, _, err := net.SplitHostPort(peer); err != nil && c.p.port != 0 {
 		return net.JoinHostPort(peer, strconv.Itoa(c.p.port))
 	}
@@ -18,7 +19,7 @@ func (c *client) addr(peer string) string {
 
 // Probe performs a version handshake and reports what the peer says about itself.
 func (c *client) Probe(ctx context.Context, peer string) (chain.PeerInfo, error) {
-	addr := c.addr(peer)
+	addr := c.Addr(peer)
 	info := chain.PeerInfo{Addr: addr}
 	d := net.Dialer{Timeout: 10 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", addr)

@@ -167,6 +167,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		peers = append(peers, pj)
 	}
 	out["peers"] = peers
+	out["address_books"] = status.BookSizes()
 
 	s.mu.Lock()
 	var blocks []blockJSON

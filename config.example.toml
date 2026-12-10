@@ -8,7 +8,15 @@ report_interval = "60s"
 log_file = "arrivals.csv" # every first-seen block, for offline analysis
 reject_k = 5              # streams further than k sigma from the ensemble are dropped
 gui = "127.0.0.1:8077"    # local dashboard; "off" to disable. Keep it on localhost.
-state_file = "powclock-state.json"  # last known tips: next boot catches up and seeds the clock; "" disables
+state_file = "powclock-state.json"
+
+# Peers you list below are PINNED: always connected, never replaced.
+# "rotate" also keeps a few DISCOVERED peers (from gossip) in extra slots,
+# at most one per network group, rotated regularly; "fixed" = pinned only.
+peer_policy = "rotate"
+extra_peers = 4
+rotate_every = "30m"
+evict_cooldown = "30m"    # rest a peer this long after it drops us  # last known tips: next boot catches up and seeds the clock; "" disables
 
 [[chain]]
 preset = "bitcoin"

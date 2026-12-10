@@ -45,7 +45,9 @@ PoW time is then $x + \theta + \sum_c w_c\beta_c / \sum_c w_c$ over healthy stre
 
 ## Trust model
 
-- **The user controls the peer list.** No DNS seeds and no hardcoded peers.
+- **The user controls the peer list.** No DNS seeds and no hardcoded peers. Peers in the config are **pinned**: always connected, never replaced.
+- **Discovered peers, kept in their place** (`peer_policy = "rotate"`, the default; `"fixed"` turns it off). The client keeps an address book per chain, filled from what peers gossip (`addr` messages, Monero's handshake peer list) and saved in the state file. A few extra slots (`extra_peers`, default 4) are filled from it at random, at most one connection per network group (/16 IPv4, /32 IPv6), and the longest-connected discovered peer is rotated out every `rotate_every` (30 min). Gossip can come from an attacker, so discovered peers only add to the pinned ones and never replace them.
+- **Well-behaved peer.** We advertise no services and ask for no transactions. We answer pings, keep-alives and capability requests, and ask each peer for addresses once. A peer that drops us after a good session (busy nodes evict idle inbound peers) is rested for `evict_cooldown` (30 min) instead of being reconnected immediately. Failing addresses back off exponentially up to 6 h. Rotation spreads our small load across the network instead of parking on a few nodes.
 - **Earliest arrival across peers.** A peer can delay a header but can't deliver it before it exists, so each header gets the minimum arrival time over all peers.
 - **Delays can only slow the clock.** An attacker who controls your network can make the clock run slow. Making it run fast takes real hashpower.
 - **Cross-chain rejection.** A chain whose estimate drifts away from the others by more than $k\sigma$ is dropped. In the simulation this stops a full eclipse attack on Kaspa (all peers delayed by up to 120 s) from moving the clock by more than about 1.5 s.
@@ -162,6 +164,7 @@ internal/protocol/btcwire/  Bitcoin wire protocol (BTC, BCH, LTC, DOGE w/ AuxPoW
 internal/protocol/levin/    Monero P2P (Levin framing + epee portable storage)
 internal/protocol/sim/      synthetic chains for demos/tests (smallest example plug-in)
 internal/discover/       opt-in peer discovery: DNS seeds -> probe -> vetted list
+internal/peers/          connection manager: pinned + discovered peers, address book, rotation
 internal/gui/            embedded web dashboard (/api/state JSON + one HTML page)
 internal/status/         peer connection registry shared by protocols and GUI
 internal/arrivals/       earliest arrival across peers, per-peer lag statistics

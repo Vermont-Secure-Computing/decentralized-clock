@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/chain"
+	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/peers"
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/status"
 )
 
@@ -131,7 +132,8 @@ func newClient(spec chain.Spec, now func() float64) (chain.Client, error) {
 	return c, nil
 }
 
-func (c *client) addr(peer string) string {
+// Addr normalizes host[:port] with the default port.
+func (c *client) Addr(peer string) string {
 	if _, _, err := net.SplitHostPort(peer); err != nil {
 		return net.JoinHostPort(peer, strconv.Itoa(c.port))
 	}
@@ -166,7 +168,7 @@ func (c *client) handshakeBody() []byte {
 }
 
 // handshake sends the request and waits for the response, answering any
-// requests the peer interleaves. Returns the peer's payload_data.
+// requests the peer interleaves. Returns the whole response.
 func (c *client) handshake(conn net.Conn, br *bufio.Reader) (Section, error) {
 	if err := writeMessage(conn, message{expectReply: true, command: cmdHandshake, flags: flagRequest, body: c.handshakeBody()}); err != nil {
 		return nil, err
@@ -180,11 +182,7 @@ func (c *client) handshake(conn net.Conn, br *bufio.Reader) (Section, error) {
 			if m.retCode < 0 {
 				return nil, fmt.Errorf("handshake refused (code %d)", m.retCode)
 			}
-			s, err := Decode(m.body)
-			if err != nil {
-				return nil, err
-			}
-			return s.Sub("payload_data"), nil
+			return Decode(m.body)
 		}
 		c.answer(conn, m)
 	}
@@ -210,42 +208,14 @@ func (c *client) answer(conn net.Conn, m message) {
 	writeMessage(conn, message{command: m.command, retCode: 1, flags: flagResponse, body: body})
 }
 
+// Run hands connection management to the peer manager; Session is one
+// connection.
 func (c *client) Run(ctx context.Context, out chan<- chain.Announcement) {
-	for _, p := range c.spec.Peers {
-		go c.peerLoop(ctx, c.addr(p), out)
-	}
-	<-ctx.Done()
+	peers.Run(ctx, c.spec, c, out)
 }
 
-func (c *client) peerLoop(ctx context.Context, addr string, out chan<- chain.Announcement) {
-	status.Register(c.spec.Name, addr)
-	backoff := 5 * time.Second
-	for ctx.Err() == nil {
-		start := time.Now()
-		err := c.session(ctx, addr, out)
-		status.Disconnected(c.spec.Name, addr, err)
-		if ctx.Err() != nil {
-			return
-		}
-		if time.Since(start) > time.Minute {
-			// A session that got going and was then dropped (busy public
-			// nodes evict idle inbound peers) is not a failing peer:
-			// reconnect quickly instead of backing off.
-			backoff = 5 * time.Second
-		}
-		log.Printf("[%s] %s: %v (retry in %s)", c.spec.Name, addr, err, backoff)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(backoff):
-		}
-		if backoff *= 2; backoff > 5*time.Minute {
-			backoff = 5 * time.Minute
-		}
-	}
-}
-
-func (c *client) session(ctx context.Context, addr string, out chan<- chain.Announcement) error {
+// Session runs one connection: handshake, tip request, then listen.
+func (c *client) Session(ctx context.Context, addr string, out chan<- chain.Announcement, learn func([]string), connected func()) error {
 	d := net.Dialer{Timeout: 15 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -255,9 +225,14 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 	go func() { <-ctx.Done(); conn.Close() }()
 	br := bufio.NewReader(conn)
 	conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-	pd, err := c.handshake(conn, br)
+	hs, err := c.handshake(conn, br)
 	if err != nil {
 		return fmt.Errorf("handshake: %w", err)
+	}
+	pd := hs.Sub("payload_data")
+	connected()
+	if a := peerList(hs); len(a) > 0 {
+		learn(a)
 	}
 	log.Printf("[%s] %s: connected, peer height %d", c.spec.Name, addr, pd.Uint("current_height"))
 	status.Connected(c.spec.Name, addr, fmt.Sprintf("monerod, top version %d", pd.Uint("top_version")), int64(pd.Uint("current_height")))
@@ -344,6 +319,29 @@ func parseBlockNotify(body []byte) (chain.Announcement, error) {
 	return chain.Announcement{Hash: h.Hash, Header: h}, nil
 }
 
+// peerList extracts IPv4 peers from a handshake response's
+// local_peerlist_new. m_ip holds the address in network byte order, so as a
+// little-endian integer its lowest byte is the first octet.
+func peerList(hs Section) []string {
+	list, _ := hs["local_peerlist_new"].([]any)
+	var out []string
+	for _, x := range list {
+		e, _ := x.(Section)
+		adr := e.Sub("adr")
+		if adr.Uint("type") != 1 { // 1 = IPv4
+			continue
+		}
+		a := adr.Sub("addr")
+		ip := a.Uint("m_ip")
+		port := a.Uint("m_port")
+		if port == 0 {
+			continue
+		}
+		out = append(out, net.JoinHostPort(fmt.Sprintf("%d.%d.%d.%d", ip&0xff, ip>>8&0xff, ip>>16&0xff, ip>>24&0xff), strconv.FormatUint(port, 10)))
+	}
+	return out
+}
+
 // parseObjects reads a get-objects response (our tip request).
 func parseObjects(body []byte) (chain.Announcement, error) {
 	s, err := Decode(body)
@@ -402,7 +400,7 @@ func parseBlockHeader(blob []byte) (*chain.Header, error) {
 
 // Probe handshakes and reports the peer's height.
 func (c *client) Probe(ctx context.Context, peer string) (chain.PeerInfo, error) {
-	addr := c.addr(peer)
+	addr := c.Addr(peer)
 	info := chain.PeerInfo{Addr: addr, UserAgent: "monerod (levin has no user agent)"}
 	d := net.Dialer{Timeout: 10 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", addr)
@@ -412,10 +410,11 @@ func (c *client) Probe(ctx context.Context, peer string) (chain.PeerInfo, error)
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(15 * time.Second))
 	start := time.Now()
-	pd, err := c.handshake(conn, bufio.NewReader(conn))
+	hs, err := c.handshake(conn, bufio.NewReader(conn))
 	if err != nil {
 		return info, err
 	}
+	pd := hs.Sub("payload_data")
 	info.RTT = time.Since(start)
 	info.Height = int64(pd.Uint("current_height"))
 	info.Protocol = int64(pd.Uint("top_version"))

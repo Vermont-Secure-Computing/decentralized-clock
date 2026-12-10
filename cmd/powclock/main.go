@@ -24,6 +24,7 @@ import (
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/estimator"
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/gui"
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/localclock"
+	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/peers"
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/state"
 )
 
@@ -67,6 +68,7 @@ func main() {
 		store, _ = state.Open("")
 	}
 	specByName := map[string]chain.Spec{}
+	peers.SetStore(store)
 
 	var streams []chain.Stream
 	ann := make(chan chain.Announcement, 4096)
@@ -83,7 +85,9 @@ func main() {
 		}
 		streams = append(streams, spec.Streams()...)
 		go c.Run(ctx, ann)
-		log.Printf("chain %s: protocol %s, %d peer(s), streams %v", spec.Name, spec.Protocol, len(spec.Peers), names(spec.Streams()))
+		pol := peers.Defaults(spec.PeerPolicy)
+		log.Printf("chain %s: protocol %s, %d pinned peer(s), policy %s (+%d discovered), streams %v",
+			spec.Name, spec.Protocol, len(spec.Peers), pol.Mode, pol.Extra, names(spec.Streams()))
 	}
 
 	book := arrivals.NewBook(cfg.Chains)

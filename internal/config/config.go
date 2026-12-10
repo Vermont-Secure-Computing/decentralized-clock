@@ -16,6 +16,7 @@ type Config struct {
 	RejectK        float64
 	GUI            string // listen address for the dashboard; "off" disables
 	StateFile      string // last known chain tips, for fast catch-up at boot; "" disables
+	PeerPolicy     chain.PeerPolicy
 	Chains         []chain.Spec
 }
 
@@ -24,6 +25,7 @@ type Config struct {
 var chainFields = map[string]bool{
 	"preset": true, "name": true, "protocol": true, "group": true, "target_interval": true,
 	"rate_sys_sigma": true, "peers": true, "enabled": true, "weight": true, "timestamp_sigma": true,
+	"peer_policy": true, "extra_peers": true, "rotate_every": true, "evict_cooldown": true,
 }
 
 func Load(path string) (*Config, error) {
@@ -56,6 +58,9 @@ func Parse(src string) (*Config, error) {
 	if k, ok := num(t["reject_k"]); ok {
 		c.RejectK = k
 	}
+	if c.PeerPolicy, err = policy(t, chain.PeerPolicy{}); err != nil {
+		return nil, err
+	}
 	entries, _ := t["chain"].([]table)
 	seen := map[string]bool{}
 	for i, e := range entries {
@@ -64,6 +69,9 @@ func Parse(src string) (*Config, error) {
 		}
 		s, err := resolveChain(e)
 		if err != nil {
+			return nil, fmt.Errorf("[[chain]] #%d: %w", i+1, err)
+		}
+		if s.PeerPolicy, err = policy(e, c.PeerPolicy); err != nil { // per-chain override
 			return nil, fmt.Errorf("[[chain]] #%d: %w", i+1, err)
 		}
 		if seen[s.Name] {
@@ -141,6 +149,32 @@ func resolveChain(e table) (chain.Spec, error) {
 		s.Group = s.Name
 	}
 	return s, nil
+}
+
+// policy reads peer_policy / extra_peers / rotate_every / evict_cooldown,
+// starting from base (the global values, for per-chain overrides).
+func policy(t table, base chain.PeerPolicy) (chain.PeerPolicy, error) {
+	p := base
+	if v, ok := t["peer_policy"].(string); ok {
+		if v != "rotate" && v != "fixed" {
+			return p, fmt.Errorf("peer_policy must be \"rotate\" or \"fixed\", got %q", v)
+		}
+		p.Mode = v
+		if v == "fixed" {
+			p.Extra = 0
+		}
+	}
+	if v, ok := t["extra_peers"].(int64); ok {
+		p.Extra = int(v)
+	}
+	var err error
+	if p.RotateEvery, err = dur(t, "rotate_every", p.RotateEvery); err != nil {
+		return p, err
+	}
+	if p.EvictCooldown, err = dur(t, "evict_cooldown", p.EvictCooldown); err != nil {
+		return p, err
+	}
+	return p, nil
 }
 
 func num(v any) (float64, bool) {
