@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -99,16 +100,26 @@ func main() {
 		PeerStats: book.Peers,
 		LocalNow:  clock.Now,
 		Window:    cfg.Window,
+		Config:    *cfgPath,
+	}
+	for _, sp := range cfg.Chains {
+		if sp.Protocol == "sim" {
+			dash.Demo = true
+		}
 	}
 	if cfg.GUI != "" && cfg.GUI != "off" {
-		srv := &http.Server{Addr: cfg.GUI, Handler: dash.Handler()}
-		go func() {
-			log.Printf("dashboard: http://%s/", cfg.GUI)
-			if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				log.Printf("dashboard: %v", err)
-			}
-		}()
-		defer srv.Close()
+		ln, err := net.Listen("tcp", cfg.GUI)
+		if err != nil {
+			// Usually another powclock (e.g. the demo) already holds the port,
+			// and the browser would silently show that instance instead.
+			fmt.Fprintf(os.Stderr, "\n*** dashboard NOT started: %v\n*** another powclock may be running on %s; stop it or use -gui 127.0.0.1:<port>\n\n", err, cfg.GUI)
+			log.Printf("dashboard NOT started: %v", err)
+		} else {
+			srv := &http.Server{Handler: dash.Handler()}
+			go srv.Serve(ln)
+			log.Printf("dashboard: http://%s/", ln.Addr())
+			defer srv.Close()
+		}
 	}
 
 	var logw *csv.Writer

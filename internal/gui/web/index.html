@@ -40,6 +40,7 @@
   .dim { color: var(--dim); }
   canvas { width: 100%; height: 180px; display: block; }
   .wide { grid-column: 1 / -1; }
+  #demo { display: none; background: #3a2a10; color: var(--accent); text-align: center; padding: 6px; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -48,6 +49,7 @@
   <span id="meta">connecting…</span>
 </header>
 
+<div id="demo">DEMO: synthetic chains from the "sim" protocol, not real networks</div>
 <div class="hero">
   <div class="label" id="clocklabel">PoW time (UTC)</div>
   <div id="clock" class="acquiring">--:--:--</div>
@@ -168,7 +170,8 @@ function update(s) {
   $("freq").textContent = s.stamp_ppm != null ? num(s.stamp_ppm, 2) + " ppm" : "–";
   $("rate").textContent = s.rate_ppm != null ? num(s.rate_ppm, 0) + " ppm" : "–";
   const up = (s.peers || []).filter(p => p.connected).length;
-  $("meta").textContent = `${up}/${(s.peers || []).length} peers connected · window ${(s.window_s / 3600).toFixed(1)} h`;
+  $("meta").textContent = `${s.config || ""} · ${up}/${(s.peers || []).length} peers connected · window ${(s.window_s / 3600).toFixed(1)} h`;
+  $("demo").style.display = s.demo ? "block" : "none";
 
   $("streams").innerHTML = (s.streams || []).map(r => `<tr>
     <td>${esc(r.name)}</td><td class="n">${r.blocks}</td>

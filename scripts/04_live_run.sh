@@ -13,6 +13,12 @@ echo "== running for $mins min; log: test-output/live_run.log (Ctrl-C stops earl
 echo "   dashboard: http://127.0.0.1:8077/"
 POWCLOCK_DEBUG=1 ./powclock -config "$cfg" > test-output/live_run.log 2>&1 &
 pid=$!
+sleep 2
+if grep -q "dashboard NOT started" test-output/live_run.log; then
+  echo "!! dashboard did not start (port in use?). Another powclock, e.g. the demo, may be running:"
+  pgrep -fl powclock | grep -v $pid || true
+  echo "!! stop it (pkill -f 'powclock -config demo.toml') and re-run; continuing without dashboard."
+fi
 trap 'kill $pid 2>/dev/null' INT TERM
 end=$(( $(date +%s) + mins*60 ))
 while kill -0 $pid 2>/dev/null && [ "$(date +%s)" -lt "$end" ]; do

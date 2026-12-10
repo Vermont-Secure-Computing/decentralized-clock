@@ -26,6 +26,8 @@ type Server struct {
 	PeerStats func() []arrivals.PeerStat
 	LocalNow  func() float64
 	Window    time.Duration
+	Config    string // config file path, shown in the header
+	Demo      bool   // any chain uses the synthetic "sim" protocol
 
 	mu      sync.Mutex
 	blocks  []arrivals.Observation // newest last
@@ -109,6 +111,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"rate_ppm":         f(res.RateY * 1e6),
 		"rate_sigma_ppm":   f(res.RateSigma * 1e6),
 		"seed_only":        res.SeedOnly,
+		"config":           s.Config,
+		"demo":             s.Demo,
 	}
 	var powTime, offset *float64
 	if !math.IsNaN(res.Correction) {
