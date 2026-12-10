@@ -1,5 +1,7 @@
 # decentralized-clock
 
+**Sovereign Time:** run your own decentralized, permissionless time server. Project site: [`docs/index.html`](docs/index.html) (GitHub Pages) · technical note: [The physics of a proof-of-work clock](docs/physics.html).
+
 A clock that keeps time using nothing but proof-of-work networks.
 
 The program runs a **headers-only light client** on several PoW chains, connecting only to peers **the user lists**. It records when each block header first arrives and uses that, plus what the headers say, to discipline the local oscillator. It uses no NTP, no GPS and no time server: time comes out of the combined work of the world's miners.

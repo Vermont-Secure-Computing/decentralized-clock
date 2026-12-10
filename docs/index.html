@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sovereign Time: a clock kept by proof-of-work</title>
+<meta name="description" content="Run your own decentralized, permissionless time server. powclock keeps time using nothing but proof-of-work networks, with no NTP, no GPS and no time authority.">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<nav>
+  <a class="brand" href="./">Sovereign Time <span>· powclock</span></a>
+  <div class="links">
+    <a href="#how">How it works</a>
+    <a href="#networks">Networks</a>
+    <a href="#run">Run your own</a>
+    <a href="physics.html">The physics</a>
+    <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock">Source</a>
+  </div>
+</nav>
+
+<header class="hero wrap">
+  <div class="kicker">Decentralized · Permissionless · Open source</div>
+  <h1>Sovereign Time</h1>
+  <p class="lede">Run your own time server that asks no authority what time it is. <b>powclock</b> keeps time using nothing but proof-of-work networks: no NTP pool, no GPS, no national lab. Time is whatever the world's miners collectively attest to, weighted by the work they've done.</p>
+  <div class="clockface" id="clock">--:--:--</div>
+  <div class="clocknote">your browser's clock, for decoration. The real one runs on your machine.</div>
+  <div class="cta">
+    <a class="btn primary" href="#run">Run your own</a>
+    <a class="btn" href="physics.html">Read the physics</a>
+    <a class="btn" href="https://github.com/Vermont-Secure-Computing/decentralized-clock">View source</a>
+  </div>
+</header>
+
+<section id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="dim">Every proof-of-work chain is a noisy oscillator secured by billions of dollars of computation. Each block carries a timestamp written by whoever mined it, and arrives at a rate the chain's difficulty controller holds near a target. powclock listens to several such chains at once and combines them the way national labs combine atomic clocks.</p>
+    <div class="grid3">
+      <div class="card"><div class="n">01 · LISTEN</div><h3>Headers-only light clients</h3><p>powclock connects to peers <b>you choose</b> on each network, speaking each chain's own P2P protocol, and records the moment every block header first arrives. It downloads no blocks and relays no transactions, and it needs no full node.</p></div>
+      <div class="card"><div class="n">02 · COMBINE</div><h3>An ensemble time scale</h3><p>A Kalman filter tracks your oscillator's offset and drift plus each chain's systematic bias. PoW time is <b>defined</b> as the weighted consensus of the chains, just as International Atomic Time is defined by its ensemble of clocks.</p></div>
+      <div class="card"><div class="n">03 · DEFEND</div><h3>Built for adversaries</h3><p>Peers can delay a block but can't deliver it before it exists, so the clock takes the earliest arrival. A chain that starts drifting is quarantined, and the filter rewinds history without it. Your pinned peers are never replaced.</p></div>
+    </div>
+    <figure>
+      <img src="dashboard-demo.png" alt="powclock dashboard: large PoW clock, locked status, uncertainty and chain-bias charts, streams and peers tables">
+      <figcaption>The local dashboard (demo mode with synthetic chains): status, uncertainty, chains in consensus, each chain's bias, and an attacked chain in quarantine.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="networks">
+  <div class="wrap">
+    <h2>Networks</h2>
+    <p class="dim">Chains are chosen for independent hashpower. Merge-mined chains, and chains whose algorithms share a mining pool, are modelled as groups that share hashrate. DigiByte is split into five per-algorithm streams.</p>
+    <table>
+      <thead><tr><th>Chain</th><th>Algorithm</th><th class="n">Block interval</th><th>Protocol</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>Bitcoin</td><td>SHA-256d</td><td class="n">600 s</td><td>Bitcoin wire</td><td><span class="tag live">live</span></td></tr>
+        <tr><td>Bitcoin Cash</td><td>SHA-256d</td><td class="n">600 s</td><td>Bitcoin wire</td><td><span class="tag live">live</span></td></tr>
+        <tr><td>Litecoin</td><td>Scrypt</td><td class="n">150 s</td><td>Bitcoin wire</td><td><span class="tag live">live</span></td></tr>
+        <tr><td>Dogecoin</td><td>Scrypt (merge-mined with Litecoin)</td><td class="n">60 s</td><td>Bitcoin wire + AuxPoW</td><td><span class="tag live">live</span></td></tr>
+        <tr><td>DigiByte</td><td>SHA-256d, Scrypt, Skein, Qubit, Odocrypt</td><td class="n">15 s (75 s each)</td><td>Bitcoin wire</td><td><span class="tag live">live</span></td></tr>
+        <tr><td>Zcash</td><td>Equihash</td><td class="n">75 s</td><td>Bitcoin wire (Zcash headers)</td><td><span class="tag live">live</span></td></tr>
+        <tr><td>Monero</td><td>RandomX</td><td class="n">120 s</td><td>Levin</td><td><span class="tag live">live</span></td></tr>
+        <tr><td>Kaspa</td><td>kHeavyHash</td><td class="n">0.1 s</td><td>gRPC</td><td><span class="tag plan">planned</span></td></tr>
+        <tr><td>Ethereum Classic</td><td>Etchash</td><td class="n">~13 s</td><td>devp2p</td><td><span class="tag plan">planned</span></td></tr>
+        <tr><td>Ergo</td><td>Autolykos v2</td><td class="n">120 s</td><td>Ergo P2P</td><td><span class="tag plan">planned</span></td></tr>
+      </tbody>
+    </table>
+    <p class="dim"><b>What to expect:</b> with today's chains the clock reaches about ±1 s within an hour and settles near ±0.2–0.5 s, mostly limited by your computer's crystal. Fast chains with precise timestamps, Kaspa and Ethereum Classic, would bring that to tens of milliseconds. This isn't GPS-grade timing. The point is <i>whose word you take for the time</i>. <a href="physics.html">The physics page</a> explains the numbers and the caveats.</p>
+  </div>
+</section>
+
+<section id="run">
+  <div class="wrap">
+    <h2>Run your own</h2>
+    <p class="dim">One static binary, written in pure Go with no dependencies, for Linux, macOS and Windows.</p>
+<pre># 1. Install Go 1.21+   (macOS: brew install go · Windows: winget install GoLang.Go · Linux: go.dev/dl)
+# 2. Build
+git clone https://github.com/Vermont-Secure-Computing/decentralized-clock
+cd decentralized-clock
+go build -o powclock ./cmd/powclock
+
+# 3. Find candidate peers for each chain (one-off, output is yours to review)
+./powclock discover bitcoin
+./powclock discover dogecoin
+
+# 4. Put the peers you choose in powclock.toml (start from config.example.toml), then run
+./powclock -config powclock.toml
+
+# 5. Open the dashboard
+open http://127.0.0.1:8077/</pre>
+    <p class="dim">Want to look first? <code>./powclock -config demo.toml</code> runs synthetic chains with no network, including one under attack. The daemon serves its estimate as JSON at <code>/api/state</code>. Serving NTP on localhost, so your operating system's clock can follow PoW time, is next on the roadmap.</p>
+    <div class="note"><b>You stay in control.</b> Peers in your config are <i>pinned</i>: always connected, never replaced. The client also keeps an address book from gossip and rotates a few <i>discovered</i> peers through extra slots, at most one per network group. Set <code>peer_policy = "fixed"</code> to use only the peers you list.</div>
+  </div>
+</section>
+
+<section id="expand">
+  <div class="wrap">
+    <h2>Add a network</h2>
+    <div class="grid3">
+      <div class="card"><div class="n">CONFIG ONLY</div><h3>Bitcoin-family chains</h3><p>Any chain speaking the Bitcoin wire protocol needs only a <code>[[chain]]</code> block: magic bytes, port, header format, target interval, peers. No code.</p></div>
+      <div class="card"><div class="n">ONE FUNCTION</div><h3>New header layouts</h3><p>Register a header parser for chains that changed the header, as Dogecoin's AuxPoW and Zcash's Equihash headers did.</p></div>
+      <div class="card"><div class="n">ONE PACKAGE</div><h3>New protocols</h3><p>Implement a single connection (<code>Session</code>) and register it. Peer management, rotation, the estimator, quarantine and the dashboard come for free.</p></div>
+    </div>
+    <p class="dim" style="margin-top:22px">See <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock/blob/main/docs/ADDING_A_CHAIN.md">Adding a chain</a>. Contributions are welcome.</p>
+  </div>
+</section>
+
+<section class="sponsor">
+  <div class="k">Sponsored by</div>
+  <div class="s"><em>Lucky Cat Terminal</em> by Vericeive</div>
+</section>
+
+<section id="credits">
+  <div class="wrap">
+    <h2>Open source &amp; acknowledgements</h2>
+    <p class="dim">powclock is developed in the open at <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock">Vermont-Secure-Computing/decentralized-clock</a>. It was designed and written in collaboration with <a href="https://www.anthropic.com/claude">Claude</a> (Anthropic), from the first simulation through the protocol clients, the ensemble filter and this page.</p>
+    <p class="dim">It stands on the shoulders of the node implementations whose protocols it speaks (Bitcoin Core, Dogecoin Core, Litecoin Core, DigiByte Core, zcashd and Zebra, monerod), on decades of time-scale work by the timing community, and on the research below.</p>
+    <ol class="refs">
+      <li><span class="t">BIPM, Circular T and International Atomic Time:</span> about 450 atomic clocks in about 85 laboratories. <a href="https://www.bipm.org/en/-/2024-02-23-circulart-updates">bipm.org</a></li>
+      <li><span class="t">K. Brown, "The Theory of the GPS Composite Clock"</span>, ION GPS 1991, the implicit-ensemble-mean Kalman time scale behind GPS time. See also J. R. Wright, <a href="https://typeset.io/pdf/gps-composite-clock-analysis-34dqoxg5a2.pdf">GPS Composite Clock Analysis</a> (2008).</li>
+      <li><span class="t">Heilman, Kendler, Zohar, Goldberg, "Eclipse Attacks on Bitcoin's Peer-to-Peer Network"</span>, USENIX Security 2015. <a href="https://eprint.iacr.org/2015/263">eprint 2015/263</a></li>
+      <li><span class="t">Malhotra, Cohen, Brakke, Goldberg, "Attacking the Network Time Protocol"</span>, NDSS 2016. <a href="https://eprint.iacr.org/2015/1020">eprint 2015/1020</a></li>
+      <li><span class="t">Decker &amp; Wattenhofer, "Information Propagation in the Bitcoin Network"</span>, IEEE P2P 2013. <a href="https://cdecker.github.io/btcresearch/2013/decker2013propagation.html">paper</a></li>
+      <li><span class="t">BIP 54, Consensus Cleanup</span> (the timewarp fix). <a href="https://bitcoinops.org/en/topics/time-warp/">Bitcoin Optech: time warp</a></li>
+      <li><span class="t">Roughtime</span>, IETF draft (signed rough time). <a href="https://datatracker.ietf.org/doc/draft-ietf-ntp-roughtime/">datatracker</a></li>
+    </ol>
+    <p class="dim">More, with the caveats, on <a href="physics.html">the physics page</a>.</p>
+  </div>
+</section>
+
+<footer>
+  Sovereign Time · powclock · <a href="https://github.com/Vermont-Secure-Computing/decentralized-clock">source</a> · <a href="physics.html">physics</a><br>
+  Sponsored by Lucky Cat Terminal by Vericeive · built with Claude
+</footer>
+
+<script>
+  const c = document.getElementById("clock"), p = n => String(n).padStart(2, "0");
+  (function tick() { const d = new Date(); c.textContent = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())} UTC`; setTimeout(tick, 250); })();
+</script>
+</body>
+</html>
