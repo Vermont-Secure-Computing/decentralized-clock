@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/chain"
+	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/status"
 )
 
 func init() { chain.Register("btcwire", newClient) }
@@ -82,10 +83,12 @@ func (c *client) Run(ctx context.Context, out chan<- chain.Announcement) {
 
 // peerLoop keeps one peer connected, reconnecting with backoff.
 func (c *client) peerLoop(ctx context.Context, addr string, out chan<- chain.Announcement) {
+	status.Register(c.spec.Name, addr)
 	backoff := 5 * time.Second
 	for ctx.Err() == nil {
 		start := time.Now()
 		err := c.session(ctx, addr, out)
+		status.Disconnected(c.spec.Name, addr, err)
 		if ctx.Err() != nil {
 			return
 		}
@@ -132,9 +135,13 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 		switch cmd {
 		case "version":
 			gotVersion = true
-			if len(payload) >= 4 {
-				log.Printf("[%s] %s: connected, peer protocol %d", c.spec.Name, addr, int32(binary.LittleEndian.Uint32(payload)))
-			}
+			r := &reader{b: payload}
+			proto := int32(r.u32())
+			r.take(8 + 8 + 26 + 26 + 8)
+			ua := string(r.varbytes())
+			height := int64(int32(r.u32()))
+			log.Printf("[%s] %s: connected, peer protocol %d %s height %d", c.spec.Name, addr, proto, ua, height)
+			status.Connected(c.spec.Name, addr, fmt.Sprintf("%s (%d)", ua, proto), height)
 			if err := send("verack", nil); err != nil {
 				return err
 			}
@@ -153,6 +160,7 @@ func (c *client) session(ctx context.Context, addr string, out chan<- chain.Anno
 			return err
 		}
 		local := c.now() // stamp as early as possible
+		status.Touch(c.spec.Name, addr)
 		if chain.Debug {
 			log.Printf("[%s] %s: <- %s (%d bytes)", c.spec.Name, addr, cmd, len(payload))
 		}

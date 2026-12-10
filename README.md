@@ -72,7 +72,9 @@ cp config.example.toml powclock.toml     # add your own peers
 ./powclock -config powclock.toml
 ```
 
-Every minute it prints the PoW-derived time, the local oscillator's frequency error in both modes, and a per-stream table showing which streams were rejected. It also appends every first-seen block to `arrivals.csv` for offline analysis.
+It serves a local dashboard at **http://127.0.0.1:8077/**: a large PoW clock, the estimated error, the offset against your system clock (with history), per-stream estimates with rejections, connected peers (share of first arrivals, mean lag), and recent blocks. To see it without any network, run `./powclock -config demo.toml`, which uses synthetic chains including one that gets rejected.
+
+Every minute it also prints the PoW-derived time, the local oscillator's frequency error in both modes, and a per-stream table showing which streams were rejected. It also appends every first-seen block to `arrivals.csv` for offline analysis.
 
 ### Finding peers
 
@@ -85,7 +87,10 @@ cmd/powclock/            main + protocols.go (one blank import per protocol)
 internal/chain/          plug-in boundary: Spec, Client, Announcement, registry, presets
 internal/protocol/btcwire/  Bitcoin wire protocol (BTC, BCH, LTC, DOGE w/ AuxPoW, ZEC, DGB)
 internal/protocol/levin/    Monero P2P (Levin framing + epee portable storage)
+internal/protocol/sim/      synthetic chains for demos/tests (smallest example plug-in)
 internal/discover/       opt-in peer discovery: DNS seeds -> probe -> vetted list
+internal/gui/            embedded web dashboard (/api/state JSON + one HTML page)
+internal/status/         peer connection registry shared by protocols and GUI
 internal/arrivals/       earliest arrival across peers, per-peer lag statistics
 internal/estimator/      rate + timestamp estimators, k-sigma rejection (port of sim/)
 internal/config/         TOML-subset loader, preset resolution

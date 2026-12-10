@@ -18,6 +18,8 @@ scripts/02_discover_all.sh monero
 POWCLOCK_DEBUG=1 ./powclock -config test-output/live.toml
 ```
 
+While 04 runs, open **http://127.0.0.1:8077/** for the dashboard. `./powclock -config demo.toml` shows it with synthetic chains, no network needed.
+
 What to look for:
 
 - **02**: do the seeds resolve, and do peers answer the handshake? A chain with zero responders points to a wrong constant (magic, port, protocol version) or dead seeds.

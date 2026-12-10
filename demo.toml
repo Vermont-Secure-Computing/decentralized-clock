@@ -1,0 +1,40 @@
+# Demo: synthetic chains, no network needed.  ./powclock -config demo.toml
+# then open http://127.0.0.1:8077/
+# Header timestamps sit 2.5 s ahead of your clock, so the dashboard should
+# converge to "system clock -2.5 s vs PoW time". "laggy" has one peer an
+# attacker keeps slowing; watch it get rejected.
+window = "10m"
+report_interval = "60s"
+gui = "127.0.0.1:8077"
+
+[[chain]]
+name = "fastchain"
+protocol = "sim"
+target_interval = "2s"
+clock_offset = 2.5
+timestamp_sigma = 0.5
+peers = ["sim-a:1", "sim-b:1", "sim-c:1"]
+
+[[chain]]
+name = "midchain"
+protocol = "sim"
+target_interval = "6s"
+clock_offset = 2.5
+timestamp_sigma = 2
+peers = ["sim-d:1", "sim-e:1"]
+
+[[chain]]
+name = "slowchain"
+protocol = "sim"
+target_interval = "15s"
+clock_offset = 2.5
+timestamp_sigma = 4
+peers = ["sim-f:1", "sim-g:1"]
+
+[[chain]]
+name = "laggy"
+protocol = "sim"
+target_interval = "4s"
+clock_offset = -40      # timestamps 40 s behind: should be rejected
+timestamp_sigma = 1
+peers = ["sim-h:1"]

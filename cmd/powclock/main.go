@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net/http"
 	"os"
 	"os/signal"
 	"sort"
@@ -20,6 +21,7 @@ import (
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/chain"
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/config"
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/estimator"
+	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/gui"
 	"github.com/Vermont-Secure-Computing/decentralized-clock/internal/localclock"
 )
 
@@ -31,6 +33,7 @@ func main() {
 		return
 	}
 	cfgPath := flag.String("config", "powclock.toml", "config file")
+	guiAddr := flag.String("gui", "", "dashboard listen address (overrides config; \"off\" disables)")
 	listPresets := flag.Bool("presets", false, "list built-in chain presets and protocols, then exit")
 	flag.Parse()
 
@@ -74,6 +77,26 @@ func main() {
 	ecfg.Start = clock.Now()
 	est := estimator.New(ecfg, streams)
 
+	if *guiAddr != "" {
+		cfg.GUI = *guiAddr
+	}
+	dash := &gui.Server{
+		Estimate:  func() estimator.Result { return est.Estimate(clock.Now()) },
+		PeerStats: book.Peers,
+		LocalNow:  clock.Now,
+		Window:    cfg.Window,
+	}
+	if cfg.GUI != "" && cfg.GUI != "off" {
+		srv := &http.Server{Addr: cfg.GUI, Handler: dash.Handler()}
+		go func() {
+			log.Printf("dashboard: http://%s/", cfg.GUI)
+			if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Printf("dashboard: %v", err)
+			}
+		}()
+		defer srv.Close()
+	}
+
 	var logw *csv.Writer
 	if cfg.LogFile != "" {
 		f, err := os.OpenFile(cfg.LogFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
@@ -98,6 +121,7 @@ func main() {
 		case a := <-ann:
 			if o, ok := book.Add(a); ok {
 				est.Add(o.Stream, o.Local, o.Timestamp)
+				dash.AddBlock(o)
 				if logw != nil {
 					logw.Write([]string{o.Stream, o.Hash, strconv.FormatFloat(o.Local, 'f', 6, 64),
 						strconv.FormatFloat(o.Timestamp, 'f', 0, 64), o.FirstPeer})

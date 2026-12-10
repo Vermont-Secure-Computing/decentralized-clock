@@ -14,6 +14,7 @@ type Config struct {
 	ReportInterval time.Duration
 	LogFile        string
 	RejectK        float64
+	GUI            string // listen address for the dashboard; "off" disables
 	Chains         []chain.Spec
 }
 
@@ -37,7 +38,7 @@ func Parse(src string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Config{Window: 24 * time.Hour, ReportInterval: time.Minute, RejectK: 5}
+	c := &Config{Window: 24 * time.Hour, ReportInterval: time.Minute, RejectK: 5, GUI: "127.0.0.1:8077"}
 	if c.Window, err = dur(t, "window", c.Window); err != nil {
 		return nil, err
 	}
@@ -45,6 +46,9 @@ func Parse(src string) (*Config, error) {
 		return nil, err
 	}
 	c.LogFile, _ = t["log_file"].(string)
+	if g, ok := t["gui"].(string); ok {
+		c.GUI = g
+	}
 	if k, ok := num(t["reject_k"]); ok {
 		c.RejectK = k
 	}

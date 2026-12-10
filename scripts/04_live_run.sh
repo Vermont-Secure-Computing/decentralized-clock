@@ -10,6 +10,7 @@ cfg=${2:-test-output/live.toml}
 . scripts/_lib.sh; ensure_binary
 rm -f test-output/arrivals.csv
 echo "== running for $mins min; log: test-output/live_run.log (Ctrl-C stops early)"
+echo "   dashboard: http://127.0.0.1:8077/"
 POWCLOCK_DEBUG=1 ./powclock -config "$cfg" > test-output/live_run.log 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null' INT TERM

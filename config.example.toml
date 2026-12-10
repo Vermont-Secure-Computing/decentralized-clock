@@ -7,6 +7,7 @@ window = "24h"            # averaging window for the estimators
 report_interval = "60s"
 log_file = "arrivals.csv" # every first-seen block, for offline analysis
 reject_k = 5              # streams further than k sigma from the ensemble are dropped
+gui = "127.0.0.1:8077"    # local dashboard; "off" to disable. Keep it on localhost.
 
 [[chain]]
 preset = "bitcoin"

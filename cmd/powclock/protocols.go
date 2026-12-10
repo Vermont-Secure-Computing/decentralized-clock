@@ -6,4 +6,5 @@ package main
 import (
 	_ "github.com/Vermont-Secure-Computing/decentralized-clock/internal/protocol/btcwire"
 	_ "github.com/Vermont-Secure-Computing/decentralized-clock/internal/protocol/levin"
+	_ "github.com/Vermont-Secure-Computing/decentralized-clock/internal/protocol/sim"
 )
